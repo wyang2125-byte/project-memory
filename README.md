@@ -9,7 +9,7 @@ Three weeks after sending out a draft, you open a fresh chat. Who read it? Why d
 Project Memory helps you keep those answers in one Markdown file you control. The file also tells the next assistant how to maintain it. All you need is a chat and a text editor.
 
 > **Prompt v0.3 · Public preview**
-> The license is pending. No open source license has been granted. This preview includes English and Chinese prompts and a fictional example in both languages.
+> The English and Chinese prompts, guides and fictional examples are available under the [MIT License](LICENSE).
 
 ## Try it in a minute
 
