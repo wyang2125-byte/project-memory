@@ -1,0 +1,130 @@
+# Portable Markdown format v1
+
+The format below covers indexed v1 and single-page v1 files. For chat-created Markdown, targeted excerpts and guarded updates, see [the workflow guide](usage.md).
+
+Use Python 3.9+ with its standard library. Replace the paths below. Run at a project root, or specify an existing directory with `--root`. The helper uses plain files and runs offline.
+
+```sh
+python3 /path/to/project-memory/scripts/project_memory.py --root ./example --init --lang zh --section notes=资料 --section product=产品
+```
+
+This previews a new setup. Add `--apply` to create it. The default language is English. The default profile is `project` or, with sections, `areas`. Use `--profile light` for one file. Use `--profile team` with repeated `--section` options for multiple owners. To select assistant entry points, repeat `--entry AGENTS.md`, `--entry CLAUDE.md` or `--entry GEMINI.md`. Existing files are never replaced. If guides already exist, merge a short reference into the appropriate place only when authorized.
+
+Use `--inspect` to check for common entry points. The helper declines initialization when it sees `MEMORY.md`, `memory/`, `HANDOFF.md`, `.project-memory`, `.claude/project-memory` or an existing Git memory alias. Read any existing system first. If creating files fails midway, inspect the reported paths before retrying. The helper never cleans up user files.
+
+## Smallest working file
+
+For a manual start, save the following as `MEMORY.md`, replace the dates and facts, and edit with any text editor. English and Chinese field names come from the selected language. Keep the first line and the field order when using the CLI.
+
+```md
+<!-- project-memory v1 en light -->
+# Project memory
+
+## Current handoff
+
+- Updated · 2026-01-12
+- Status · Glossary draft 3 sent for review.
+- Confirmed · Reviewer has the draft.
+- Open · Technical terms still need verification.
+- Next · Writer checks the annotated draft when it arrives.
+- Evidence · Review receipt dated 2026-01-12.
+
+## Git commit reminders
+
+If using Git, check `git status --short --branch` on arrival and after the final edit. Flag pending work. Commit only the explicitly authorized changes, preserve unrelated drafts and verify the result. Push only with separate approval.
+
+## History
+
+- 2026-01-12 · Sent draft 3 to resolve conflicting terms.
+```
+
+Each current field occupies one line with a space on each side of `·`. Use ISO dates. Prepend history entries, newest first, and indent continuation lines. The summary date must cover the latest entry. Do not backdate an unverified change.
+
+## Sections and decisions
+
+Generated project, areas and team pages add a section above history in `MEMORY.md`.
+
+```md
+## Pages
+
+- `decisions` [Decisions](memory/decisions.md)
+- `docs` [Documentation](memory/docs.md)
+```
+
+In Chinese, the heading is `## 交接索引`. The index is the only page registry. Keys use lowercase ASCII letters, digits, hyphens or underscores, start with a letter or digit and have at most 48 characters. Keep `decisions` for decisions. `root` and `all` are reserved. To add an area, use an existing area page as a **format** example, write the new area's own facts and add one index row. To rename its file, update the link. Keep these Markdown files under `memory/`. No symlinks. The script never walks the directory looking for other notes.
+
+Make each decision a separate level-two heading on the decision page. Use `D` followed by three or more digits. Copy the fields and state vocabulary from the generated page. An example in each language follows.
+
+```md
+## D001 · Pilot audience
+
+- Date · 2026-01-10
+- State · accepted
+- Decision · The editor limited the first trial to volunteer readers.
+- Reason · Invitations require the revised accessibility checklist.
+- Source · Editorial review on 2026-01-10. Public release remains undecided.
+```
+
+```md
+## D001 · 试读范围
+
+- 日期 · 2026-01-10
+- 状态 · 已确认
+- 内容 · 主编决定首轮只邀请志愿者试读。
+- 理由 · 扩大邀请前需要修订无障碍检查表。
+- 依据 · 2026-01-10 编辑例会。公开发布仍待讨论。
+```
+
+Keep one record per event. If a proposal led to a narrower approval, retain the original proposal separately as `proposed` or `建议`. On a later reversal, preserve the original approval date, approver, scope and reason in the approved record. Update its status to `withdrawn` / `已撤回` or `superseded` / `已取代`. Give the change its own ID, date, author and reason. Link both ways in the decision text, using plain IDs. Use `rejected` / `已否决` only when a proposal was declined. For a light project, keep events in dated history without reserved IDs.
+
+Only reference IDs that exist. Run `--timeline` for chronological review and `--find TEXT` to recover an original motive. If a proposal did not include its reason, say so. Keep the original reasoning separate from any inferred explanation.
+
+## Reading and checking
+
+| Option | Scope |
+| --- | --- |
+| No option | Current summary and available keys |
+| `--inspect` | Known memory markers and assistant guides. Does not invoke the project's alias or any project scripts |
+| `--area docs` | Summary plus the docs handoff |
+| `--all` | All current handoffs in this project |
+| `--brief` | Selected summaries plus available results from the same pages. Opens no source documents |
+| `--excerpt notes/trips.md#L3` | Return a permitted local source excerpt. Repeat to combine ranges and files |
+| `--find "D001"` | Matching current, history, decision and other project text blocks, ignoring case |
+| `--update` | Preview one page update from JSON on stdin. Supply the same input and add `--apply --expect ID` for an authorized write |
+| `--timeline --source minutes.md` | Chronological decision records, missing reciprocal links on withdrawn or superseded choices, and source dates with no separate decision |
+| `--review --source deliveries.md` | Current claims and waiting items, with page line numbers and possible matching source locations |
+| `--check` | Validate all registered pages, dates, decision IDs and states, recognized progress counts, common private markers and simple relative Markdown links |
+| `--check --stale-days 30` | Also flag pages last updated more than 30 days ago |
+| `--expect-branch main` | Require that branch. Stops in a non-Git folder or detached checkout |
+
+`--find`, `--review` and `--check` take `--area` to restrict the memory pages to the overview, selected area and shared decisions. `--timeline` covers shared decisions. The overview's own links are still checked for existence during `--check`. Exit codes are 0 for success including review cues, 1 for no search match and 2 for invalid input or a failed structural check.
+
+## Comparing evidence
+
+Both `--review` and `--timeline` work without sources. For a cross-check pass `--source path` once per approved project-relative UTF-8 `.md` or `.txt` file (up to 2 MB per file). The tool only opens named sources. It prints line locations and dates from them, without copying their text into the handoff. Avoid sensitive paths. The CLI recognizes lines starting with dates like `2026-01-12` or `2026年1月12日`, optionally after a list marker. It shows possible matches for identifiers like `DOC-13` or `v2`. Manually inspect undated entries and other formats.
+
+Review every relevant entry, even when the same date already appears. An absent date can mean a missed event or an unrelated note. It does not prove a conflict. Use the event date and matching item to compare each active statement with the primary evidence. Report outdated text, its page, the new source location, the correction and what remains unresolved. Compatible facts from different stages can both stand. Review and inspection commands never update files. An authorized update is a separate action.
+
+The review groups source locations chronologically under matching identifiers that already appear in the selected handoff. A reviewer might comment on an older draft after a new one is saved. Verify when the suggestion reached the author and what actually changed before claiming it was adopted.
+
+Git context is optional. Without `--root`, the reader uses the Git root when available, otherwise the current folder. Run setup from the intended root. The helper does not fetch, commit, configure aliases, write logs or read other worktrees. No check can establish truth, permission or complete redaction. Simple inline links are checked for local existence only. Use simple relative paths, with no parentheses or link titles. URL targets and anchors are not verified. Files over 2 MB should be split into short handoffs and separate references.
+
+## Commit reminder defaults
+
+At a recognized Git worktree root, all profiles add a nonempty `## Git commit reminders` (Chinese `## Git 提交提醒`) section to the main `MEMORY.md`. This section enables the helper's worktree reminder. For manual setup, keep the corresponding heading in the [minimal example](#smallest-working-file) or the [Chinese template](../examples/one-page/MEMORY.md). No migration is needed for older v1 files without it.
+
+The default guide is `AGENTS.md` when no recognized guide exists, no explicit entries were requested and the profile is not `light`. An explicit entry includes a link to the reminder section. Use `--no-git-reminders` with `--init` to omit the section and automatic guide. Plain folders keep the original Markdown-only setup. Preview the file list before applying.
+
+The version line describes selected handoff pages. After creation, on resume and on `--check`, the helper also checks this worktree for staged, unstaged and untracked changes. Only categories are displayed. Ignored files and drafts in other worktrees are outside this check. Conflicts or unavailable status need review. A quiet check does not establish that a deliverable is backed up. The assistant decides what to flag based on the task and prior instructions. No state is saved to track responses.
+
+## Optional Git shortcut
+
+Use this only for a project already initialized with this format and when a repository-local shortcut is requested. In that project, check `git config --get-all alias.memory` and `git help -a` for a preexisting command. Keep any existing command. If you installed the skill in `~/.agents/skills/project-memory` and no command exists, the following POSIX shell example keeps the helper outside the repository.
+
+```sh
+git config --local alias.memory '!python3 -B "$HOME/.agents/skills/project-memory/scripts/project_memory.py"'
+git memory --check
+git memory
+```
+
+Adapt the location for other installations. The alias belongs to the local repository and can affect its other worktrees. A fresh clone needs a new shortcut or the Python command. To undo only this addition, confirm the alias still matches the one you set, then use `git config --local --unset alias.memory`.

@@ -1,0 +1,1134 @@
+#!/usr/bin/env python3
+"""Project Memory. Local Markdown handoffs, with optional Git context. Python 3.9+."""
+
+import argparse
+from dataclasses import dataclass
+import datetime as dt
+import difflib
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from urllib.parse import unquote
+
+VERSION = "0.4.0-dev"
+INDEX = "MEMORY.md"
+KEY = r"[a-z0-9][a-z0-9_-]{0,47}"
+ENTRY_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+MEMORY_MARKERS = (INDEX, "memory", ".claude/project-memory", ".project-memory", "HANDOFF.md")
+DATE = r"\d{4}-\d{2}-\d{2}"
+DECISION_ID = r"D[0-9]{3,}"
+STATES = {
+    "en": "proposed accepted rejected superseded withdrawn pending".split(),
+    "zh": "建议 已确认 已否决 已取代 已撤回 待讨论".split(),
+}
+# Labels are part of the file format. Free text can be in any language.
+LABELS = {
+    "en": {
+        "title": "Project memory", "current": "Current handoff", "history": "History",
+        "pages": "Pages", "decisions": "Decisions",
+        "fields": ["Updated", "Status", "Confirmed", "Open", "Next", "Evidence"],
+        "decision": ["Date", "State", "Decision", "Reason", "Source"],
+        "values": ["No progress recorded yet.", "Handoff created. Scope still open.",
+                   "Goal, owner and baseline.", "Record the first verified checkpoint.",
+                   "Initial setup only."],
+        "footer": "Notes for the next AI assistant",
+        "portable": ("Use the current handoff and results within their stated scope. For drafting, check only "
+                     "important gaps, conflicts or stale claims. For an independent audit, compare the requested "
+                     "sources. Keep versions, decisions, reasons and limits on permission. Preserve this note "
+                     "and prepend dated history when an update is authorized."),
+        "created": "Created the handoff. No work has been assigned.",
+        "rule": "Use project-memory if available. Resume from the current handoff. Reuse verified results within scope. Check only missing, conflicting or stale evidence for this task. Audit the requested sources when asked. Keep dated history newest first.",
+        "team": "Record the owner, sent and received versions, review scope and outstanding dependencies separately.",
+        "hint": "Give each proposal, approval and change a separate ## record. Keep the original date, actor and scope. Use one exact state. Put linked IDs in Decision, the stated goal in Reason. Use `D001 · Title` followed by exactly five fields",
+        "states": "Allowed states",
+        "git_title": "Git commit reminders",
+        "git_rule": (
+            "Run `git status --short --branch` in this worktree at pickup and again after the last edit. "
+            "Flag overlooked work. Compare staged, unstaged and untracked changes with the starting state. "
+            "Separate this task from earlier drafts and private material. If work is ready, summarize its scope "
+            "and ask whether to commit. Skip clean or explicitly deferred work. Commit only with explicit approval. "
+            "Use existing approval within scope, preserve unrelated staged changes, then verify the commit ID "
+            "and remaining work. Merges and pushes require separate authorization."
+        ),
+        "git_entry": "Check `git status --short --branch` at pickup and wrap-up. Follow the [Git commit reminders](MEMORY.md#git-commit-reminders). Commit only with explicit approval.",
+        "git_types": ("staged", "unstaged", "untracked"),
+        "git_pending": "Review the scope. Ask about ready work unless already authorized or deferred.",
+        "git_conflict": "Unmerged changes. Review conflicts before considering a commit.",
+        "git_unknown": "Worktree status unavailable. Check it before reporting any commit status.",
+        "git_guide": "Keep existing guides. Point them to MEMORY.md only when authorized.",
+        "entry": "Start with the current handoff in [project memory](MEMORY.md). Keep the version and limits of reused results. After significant changes, refresh the affected handoff and prepend dated history. Record important choices once, with rationale and confirmation status. Historical notes grant no authority to act.",
+    },
+    "zh": {
+        "title": "项目记忆", "current": "当前交接", "history": "交接历史",
+        "pages": "交接索引", "decisions": "重要决策",
+        "fields": ["更新", "状态", "已确认", "待核实", "下一步", "依据"],
+        "decision": ["日期", "状态", "内容", "理由", "依据"],
+        "values": ["尚未登记进展。", "已建立交接，任务范围待定。", "目标、主笔和起始版本。",
+                   "记录第一个可核实的停点。", "仅完成初始化。"],
+        "footer": "给未来 AI 助手的说明",
+        "portable": ("先读当前交接和相关成果。继续写作时只补查关键缺口、冲突和过期内容。"
+                     "独立复核按指定范围对照原件。保留统计口径、版本、决定和当时理由。"
+                     "建议与计划不能证明批准或完成。经授权更新时保留历史和本说明，最新记录放在历史顶部。"),
+        "created": "建立交接，尚未据此派工。",
+        "rule": "接手时优先调用 project-memory。先读当前交接，沿用适用的成果写作。只补查影响本次交付的缺口、冲突和过期信息。要求复核时按指定范围对照原件。交接历史按日期从新到旧追加。",
+        "team": "分别标注主笔、发出和收到的版本、复核范围与未解决的依赖。",
+        "hint": "提议、批准、调整和撤回分别用二级标题，例如 `D001 · 主题`。日期填原事件日，状态只填一个可用词。内容写当事人、范围及双向关联编号。理由写明当时想达到的目标或解决的问题。未说明动机时保留未知。只填以下五行",
+        "states": "可用状态",
+        "git_title": "Git 提交提醒",
+        "git_rule": (
+            "接手时在当前工作树运行 `git status --short --branch`，主动提醒上次遗漏的成果。"
+            "收尾时在最后一次写入后再查，对照已暂存、未暂存和未跟踪的改动，区分本次成果、原有草稿和私有资料。"
+            "有可提交成果时概括范围并询问是否提交。工作区干净或已明确暂缓时无需催问。"
+            "获明确授权后才提交。已有授权按范围直接执行，只纳入获准的文件或片段，保留其他改动和原有暂存内容。"
+            "提交后核对提交号与剩余改动。合并、推送另按授权处理。"
+        ),
+        "git_entry": "接手和收尾时运行 `git status --short --branch`，遵循 [Git 提交提醒](MEMORY.md#git-提交提醒)。获明确授权后才提交。",
+        "git_types": ("已暂存", "未暂存", "未跟踪"),
+        "git_pending": "核对范围后，有可提交成果时主动询问。已获授权或明确暂缓的内容无需重复询问。",
+        "git_conflict": "存在未合并的改动，请先核对冲突。",
+        "git_unknown": "无法确认工作树状态，请先核对，避免误报已提交。",
+        "git_guide": "保留已有助手入口。仅在获准后将其关联到 MEMORY.md。",
+        "entry": "先读[项目记忆](MEMORY.md)中的当前交接，保留版本及核验范围。实质变化写回对应交接，在历史顶部追加日期和理由。重要取舍只记一次，写明依据与确认状态。历史记录不能代替本次授权。",
+    },
+}
+# A few common sharing mistakes. This is a reminder, never a privacy guarantee.
+PRIVATE = re.compile(
+    r"/(?:Users|home)/[^/\s]+/|[A-Za-z]:[\\/]Users[\\/]|orca_session_id:|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_-]?key|password|token)\s*[:=]\s*\S{8,}|"
+    r"\b(?:sk-|ghp_)[A-Za-z0-9_-]{16,}", re.I
+)
+
+
+def check_text(name, text):
+    for n, line in enumerate(text.splitlines(), 1):
+        if PRIVATE.search(line) or any(ord(c) < 32 and c != "\t" for c in line):
+            raise ValueError(f"{name} L{n} · review possible private data or control characters")
+
+
+def local(root, name):
+    """Use regular project files only. Do not follow even an internal symlink."""
+    parts = name.split("/")
+    if any(p.casefold() in ("", ".", "..", ".git") or "\\" in p or ":" in p for p in parts):
+        raise ValueError("Expected a project-relative path")
+    path = root
+    for part in parts:
+        path = path / part
+        if path.is_symlink():
+            raise ValueError(f"{name} · symlink not allowed")
+    return path
+
+
+def read_bytes(root, name):
+    path = local(root, name)
+    if not path.is_file() or path.stat().st_size > 2_000_000:
+        raise ValueError(f"{name} · missing, not a file or larger than 2 MB")
+    return path.read_bytes()
+
+
+def read(root, name):
+    text = read_bytes(root, name).decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    check_text(name, text)
+    return text
+
+
+def make_handoff(t, title, extra="", team=False):
+    today = dt.date.today().isoformat()
+    lines = [f"# {title}", "", t["rule"]]
+    if team:
+        lines.append(t["team"])
+    lines.extend(["", "## " + t["current"], ""])
+    lines.extend(f"- {k} · {v}" for k, v in zip(t["fields"], [today] + t["values"]))
+    if extra:
+        lines.extend(["", extra])
+    lines.extend(["", "## " + t["history"], "", f"- {today} · {t['created']}", ""])
+    return "\n".join(lines)
+
+
+def prepare(args, reminders, entries):
+    lang = args.lang or "en"
+    profile = args.profile or ("areas" if args.section else "project")
+    if (profile in ("areas", "team")) != bool(args.section):
+        raise ValueError("Use --section key=Title with the areas or team profile only")
+    t = LABELS[lang]
+    files = {}
+    rows = []
+    if profile != "light":
+        name = "memory/decisions.md"
+        sep = "、" if lang == "zh" else ", "
+        files[name] = (f"# {t['decisions']}\n\n{t['hint']}\n\n"
+                       + "".join(f"- {k} · …\n" for k in t["decision"])
+                       + f"\n{t['states']} · {sep.join(STATES[lang])}\n")
+        rows.append(f"- `decisions` [{t['decisions']}]({name})")
+    for spec in args.section:
+        key, _, title = spec.partition("=")
+        title = title.strip()
+        name = f"memory/{key}.md"
+        if (not re.fullmatch(KEY, key) or key in ("all", "decisions", "root")
+                or not title or len(title) > 100 or re.search(r"[\[\]<>`\\\r\n]", title)
+                or name in files):
+            raise ValueError("Use distinct lower-case keys and plain labels, e.g. --section 'docs=Guides'")
+        files[name] = make_handoff(t, title, team=(profile == "team"))
+        rows.append(f"- `{key}` [{title}]({name})")
+    extra = "\n".join([f"## {t['pages']}", ""] + rows) if rows else ""
+    if reminders:
+        rule = f"## {t['git_title']}\n\n{t['git_rule']}"
+        extra = f"{extra}\n\n{rule}" if extra else rule
+    notes = f"## {t['footer']}\n\n{t['portable']}"
+    extra = f"{extra}\n\n{notes}" if extra else notes
+    marker = f"<!-- project-memory v1 {lang} {profile} -->"
+    files[INDEX] = marker + "\n" + make_handoff(t, t["title"], extra, profile == "team")
+    for entry in entries:
+        guide = f"# {t['title']}\n\n{t['rule']}\n\n{t['entry']}\n"
+        files[entry] = guide + ("\n" + t["git_entry"] + "\n" if reminders else "")
+    for name, text in files.items():
+        check_text(name, text)
+    return files
+
+
+def existing(root):
+    found = [p for p in MEMORY_MARKERS if local(root, p).exists()]
+    if (root / ".git").exists() and git(root, "config", "--get", "alias.memory") is not None:
+        found.append("git alias.memory")
+    return found
+
+
+def inspect_project(root, info):
+    markers = existing(root)
+    guides = [p for p in ENTRY_FILES if local(root, p).exists()]
+    print(info or "Local files · no Git context")
+    print("Assistant guides · " + (", ".join(guides) or "none found"))
+    print("Memory markers · " + (", ".join(markers) or "none found"))
+    if INDEX in markers and local(root, INDEX).is_file():
+        home = unwrap(read(root, INDEX))
+        if V1.match(home):
+            print("Project Memory v1 · run --check before editing")
+            return
+        try:
+            chat = Chat.parse(home)
+        except ValueError:
+            pass
+        else:
+            print(chat.notice())
+            return
+    if markers:
+        print("Review the existing system in place. No alias or project script was executed.")
+    else:
+        print("Review local conventions before previewing --init.")
+
+
+def initialize(root, info, args):
+    if root == Path(__file__).resolve().parents[1]:
+        raise ValueError("Choose a project folder outside the installed skill with --root")
+    t = LABELS[args.lang or "en"]
+    reminders = bool(info) and not args.no_git_reminders
+    entries = args.entry
+    guided = any((root / p).exists() or (root / p).is_symlink() for p in ENTRY_FILES)
+    if reminders and not entries and not guided and args.profile != "light":
+        entries = ["AGENTS.md"]
+    files = prepare(args, reminders, entries)
+    # Check the entire plan before writing. Do not merge a second memory system.
+    conflicts = existing(root)
+    conflicts += [f for f in entries if local(root, f).exists()]
+    if conflicts:
+        raise ValueError("Existing setup · " + ", ".join(conflicts)
+                         + " · inspect and adapt in place. Nothing written.")
+    if not args.apply:
+        print("Preview only · repeat with --apply to create")
+    else:
+        # Exclusive creation guards against a second writer after the preview.
+        if "memory/decisions.md" in files:
+            local(root, "memory").mkdir()
+        for name, text in files.items():
+            with local(root, name).open("x", encoding="utf-8", newline="\n") as dest:
+                dest.write(text)
+        print("Created")
+    print("\n".join(f"  {p}" for p in files))
+    if reminders:
+        if not args.apply:
+            print(t["git_title"])
+        if guided:
+            print(t["git_guide"])
+        if args.apply:
+            remind_git(root, t)
+
+
+def git(root, *args):
+    try:
+        result = subprocess.run(
+            ["git", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false",
+             "-C", str(root), *args],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=12,
+            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    # Porcelain status uses the first two columns, including a leading space.
+    return result.stdout.rstrip("\n") if result.returncode == 0 else None
+
+
+def remind_git(root, t):
+    """Report categories in this worktree without displaying or storing filenames."""
+    state = git(root, "status", "--porcelain=v1", "-z", "--no-renames",
+                "--untracked-files=normal", "--ignore-submodules=dirty")
+    if state is None:
+        notice = t["git_unknown"]
+    elif not state:
+        return
+    else:
+        # With rename detection off each NUL-delimited record holds one path.
+        codes = {item[:2] for item in state.split("\0") if item}
+        if codes & {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}:
+            notice = t["git_conflict"]
+        else:
+            present = (any(x not in " ?" for x, _ in codes),
+                       any(y not in " ?" for _, y in codes), "??" in codes)
+            kinds = [name for name, found in zip(t["git_types"], present) if found]
+            notice = " · ".join(kinds + [t["git_pending"]])
+    print(f"{t['git_title']} · {notice}")
+
+
+def context(root, expected):
+    branch = commit = None
+    if (root / ".git").exists():
+        branch = git(root, "symbolic-ref", "-q", "HEAD")
+        if branch:
+            branch = branch.removeprefix("refs/heads/")
+        commit = git(root, "rev-parse", "--short=12", "--verify", "HEAD")
+    if expected and expected != branch:
+        raise ValueError(f"Expected branch {expected}, found {branch or 'unavailable or detached'}")
+    if branch or commit:
+        return f"{branch or 'detached'} · {commit or 'no commit'}"
+    return None
+
+
+def version(root, info, names):
+    if not info:
+        return "Local files · no Git context"
+    state = git(root, "status", "--porcelain", "--untracked-files=all", "--ignored=matching",
+                "--", *names)
+    draft = "unknown" if state is None else ("local changes" if state else "clean")
+    return f"{info} · selected pages {draft}"
+
+
+# Markdown sections, portable chat handoffs and count checks
+CURRENT = {"当前交接": "zh", "当前状态": "zh", "current handoff": "en", "current status": "en"}
+RESULTS = {"资料与成果", "重要成果", "成果与核验范围", "已有成果", "项目记忆与依据", "研究结论",
+           "key deliverables", "deliverables", "results", "artifacts", "sources and results"}
+DECISIONS = {"重要决定", "重要决定与理由", "重要决策", "决定与理由", "决策记录",
+             "important decisions", "decisions", "decisions and reasons"}
+HISTORY = {"交接历史", "历史记录", "关键历史", "history", "key history"}
+LIMITS = {"重要提醒与限制", "限制", "constraints", "restrictions"}
+NEXT = {"下一步行动", "下一步", "next steps"}
+INSTRUCTIONS = {"给未来 ai 助手的说明", "给未来ai助手的说明", "notes for the next ai assistant",
+                "instructions for the next ai assistant"}
+SKIP = INSTRUCTIONS | {"git 提交提醒", "git commit reminders", "交接索引", "pages"}
+V1 = re.compile(r"^\s*<!--\s*project-memory\b", re.I)
+
+
+def unwrap(text):
+    text = text.removeprefix("\ufeff")
+    match = re.fullmatch(r"\s*(`{3,}|~{3,})(?:markdown|md)?[ \t]*\n([\s\S]*?)\n\1\s*", text, re.I)
+    return match.group(2) if match else text
+
+
+def page_sections(text):
+    """Keep body and line positions. Ignore headings in examples or code."""
+    lines = text.split("\n")
+    headings = []
+    fence = None
+    for n, line in enumerate(lines):
+        if fence:
+            if line.lstrip(" ").startswith(fence) and set(line.strip()) == {fence[0]}:
+                fence = None
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening.group(1)
+            continue
+        if line.startswith("## "):
+            headings.append((n, line[3:].strip()))
+    for j, (i, title) in enumerate(headings):
+        end = headings[j + 1][0] if j + 1 < len(headings) else len(lines)
+        yield title, i, end, "\n".join(lines[i+1:end]).strip()
+
+
+def sections(name, text):
+    chunks = {}
+    for heading, _, _, body in page_sections(text):
+        if not heading or heading in chunks:
+            raise ValueError(f"{name} · repeated or empty heading")
+        chunks[heading] = body
+    return chunks
+
+
+def select(chunks, titles):
+    return [(key, value) for key, value in chunks.items() if key.casefold() in titles and value]
+
+
+@dataclass
+class Chat:
+    lang: str
+    chunks: dict
+    heading: str
+
+    @classmethod
+    def parse(cls, text):
+        chunks = sections("MEMORY.md", text)
+        found = select(chunks, CURRENT)
+        if (len(found) != 1 or not select(chunks, RESULTS | DECISIONS | HISTORY | LIMITS | NEXT)
+                or re.search(r"^\s*<!--\s*project-memory\b", text, re.I | re.M)
+                or select(chunks, {"交接索引", "pages"})):
+            raise ValueError("Unrecognized or ambiguous MEMORY.md · follow the existing project guide")
+        heading = found[0][0]
+        return cls(CURRENT[heading.casefold()], chunks, heading)
+
+    def summary(self):
+        parts = [self.chunks[self.heading]]
+        for key, body in select(self.chunks, LIMITS | NEXT):
+            parts.append("## " + key + "\n" + body)
+        return "\n\n".join(parts)
+
+    def notice(self):
+        missing = []
+        for titles, label in ((HISTORY, "history"), (DECISIONS, "decisions"), (INSTRUCTIONS, "assistant notes")):
+            if not select(self.chunks, titles):
+                missing.append(label)
+        return "Portable Markdown · partial checks only" + (
+            " · not located: " + ", ".join(missing) if missing else "")
+
+
+def searchable(chunks, skip=()):
+    """Search complete decisions or paragraphs, never treat maintenance instructions as facts."""
+    for name, body in chunks.items():
+        if not body or name in skip or name.casefold() in SKIP:
+            continue
+        if re.search(r"^### ", body, re.M):
+            groups = re.split(r"(?=^### )", body, flags=re.M)
+        elif name.casefold() in HISTORY:
+            groups = re.split(r"(?=^- )", body, flags=re.M)
+        else:
+            groups = re.split(r"\n[ \t]*\n", body)
+        for block in groups:
+            if block.strip():
+                yield "## " + name + "\n" + block.strip()
+
+
+def brief(chunks, limit=1800):
+    """Deliverables only. Don't cut a claim midway through a qualification."""
+    output = []
+    for title, body in select(chunks, RESULTS):
+        for line in ("## " + title + "\n" + body).splitlines():
+            if len(line) + 1 > limit:
+                output.append("… Partial results · use --find or read the relevant section before relying on it.")
+                return "\n".join(output)
+            output.append(line)
+            limit -= len(line) + 1
+    return "\n".join(output)
+
+
+# Recognize explicit total, reviewed and remaining counts in the same short clause.
+# No matching across dates, item boundaries, different units or speculative quantities.
+_NUMBER = r"([0-9]{1,12})"
+_UNIT = r"(张|份|条|项|篇|个|件|页|本|人|处|组|笔|次)"
+_TAIL = r"\s*[,，、]?\s*(?:剩余|还剩|尚余|余下|余|待核)\s*" + _NUMBER + r"\s*\2"
+_ZH = re.compile(
+    r"(?<![0-9.约近多负-])" + _NUMBER + r"\s*" + _UNIT
+    + r"(?:登记表|记录|文献|资料|材料|表格|报告|文件|数据)?\s*(?:中|里)?\s*[,，、]?\s*"
+    + r"(?:(?:其中)?(?:仅|只|共)?(?:已完成|已|抽)?核(?:对|查|实|验)?了?|已审|已查|已完成|已处理|已复核|仅)\s*"
+    + _NUMBER + r"\s*\2(?:有核验记录|已核|已核完|已核验)?" + _TAIL)
+_LABELED = re.compile(r"(?:总数|合计|总计|共|总)\s*[:：]?\s*" + _NUMBER
+                      + r"\s*[,，、]?\s*(?:已核|已完成|已查)\s*[:：]?\s*" + _NUMBER
+                      + r"\s*[,，、]?\s*(?:剩余|余下|余|待核)\s*[:：]?\s*" + _NUMBER + r"(?![0-9.]|张|份|条|项|篇|个|件|页|本|人|处|组|笔|次)")
+_EN = re.compile(r"\btotal[ :=]+" + _NUMBER + r"\s*[,/]\s*(?:checked|reviewed|done)[ :=]+"
+                 + _NUMBER + r"\s*[,/]\s*remaining[ :=]+" + _NUMBER + r"\b", re.I)
+
+
+def check_counts(name, current):
+    checked = 0
+    for line in current.splitlines():
+        for pattern in (_ZH, _LABELED, _EN):
+            for match in pattern.finditer(line):
+                total, done, left = (int(x) for x in match.groups() if x.isdigit())
+                if total != done + left:
+                    raise ValueError(f"{name} · inconsistent progress · total {total}, checked {done}, remaining {left}")
+                checked += 1
+    return checked
+
+
+def parse_index(text):
+    match = re.fullmatch(r"<!-- project-memory v1 (en|zh) (light|project|areas|team) -->",
+                         text.split("\n", 1)[0])
+    if not match:
+        raise ValueError("Unrecognized MEMORY.md · follow the existing project guide")
+    lang, profile = match.groups()
+    t = LABELS[lang]
+    rows = sections(INDEX, text).get(t["pages"], "")
+    pages = {}
+    for row in rows.splitlines():
+        match = re.fullmatch(rf"- `({KEY})` \[[^\]\[]+\]\((memory/[^()]+\.md)\)", row)
+        if not match:
+            raise ValueError("Invalid page index row · use - `key` [Title](memory/key.md)")
+        key, name = match.groups()
+        if any(p.casefold() in ("", ".", "..", ".git") or ":" in p or "\\" in p for p in name.split("/")):
+            raise ValueError("Page index must stay inside memory/")
+        if key in ("all", "root") or key in pages or name.casefold() in (
+                page.casefold() for page in pages.values()):
+            raise ValueError("Reserved or duplicate key or path in page index")
+        pages[key] = name
+    if ((profile == "light" and pages) or (profile != "light" and "decisions" not in pages)
+            or (profile in ("team", "areas") and len(pages) < 2)):
+        raise ValueError("Page index incomplete for this profile")
+    return lang, pages
+
+
+def valid_date(name, value):
+    if not re.fullmatch(DATE, value):
+        raise ValueError(f"{name} · expected YYYY-MM-DD")
+    try:
+        day = dt.date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{name} · invalid date") from None
+    if day > dt.date.today():
+        raise ValueError(f"{name} · future checkpoint date")
+    return day
+
+
+def fields(name, text, labels):
+    values = []
+    for line in text.splitlines():
+        k, delim, v = line.partition(" · ")
+        if not delim or not v.strip() or v.strip() in ("…", "..."):
+            raise ValueError(f"{name} · missing value or delimiter ' · '")
+        values.append((k, v.strip()))
+    if [k for k, v in values] != ["- " + k for k in labels]:
+        raise ValueError(f"{name} · expected fields in order · {', '.join(labels)}")
+    return [v for k, v in values]
+
+
+def handoff(name, text, t, stale_days):
+    chunks = sections(name, text)
+    for key in ("current", "history"):
+        if t[key] not in chunks:
+            raise ValueError(f"{name} · expected a ## {t[key]} heading")
+    current = chunks.get(t["current"], "")
+    updated = valid_date(name, fields(name, current, t["fields"])[0])
+    if stale_days is not None and (dt.date.today() - updated).days > stale_days:
+        raise ValueError(f"{name} · older than {stale_days} days, review before resuming")
+    entries = re.split(r"(?=^- )", chunks.get(t["history"], ""), flags=re.M)
+    history = []
+    previous = updated
+    for entry in entries:
+        if not entry.strip():
+            continue
+        match = re.match(rf"^- ({DATE}) · \S", entry)
+        if not match:
+            raise ValueError(f"{name} · expected dated history, newest first")
+        day = valid_date(name, match.group(1))
+        if day > updated:
+            raise ValueError(f"{name} · update the summary date to cover history through {day}")
+        if day > previous:
+            raise ValueError(f"{name} · order history newest first ({day} must come before {previous})")
+        previous = day
+        history.append(entry.strip())
+    if not history:
+        raise ValueError(f"{name} · missing history")
+    return [current, *history]
+
+
+def decisions(name, text, lang):
+    records = {}
+    for heading, body in sections(name, text).items():
+        match = re.fullmatch(rf"({DECISION_ID}) · \S.*", heading)
+        if not match or match.group(1) in records:
+            raise ValueError(f"{name} · expected unique decision IDs like D001 · Title")
+        code = match.group(1)
+        values = fields(f"{name} {code}", body, LABELS[lang]["decision"])
+        valid_date(name, values[0])
+        if values[1] not in STATES[lang]:
+            raise ValueError(f"{name} {code} · state must be exactly one of {', '.join(STATES[lang])}"
+                             f" · put related IDs in {LABELS[lang]['decision'][2]}")
+        records[code] = f"## {heading}\n{body}"
+    return records
+
+
+def links(root, name, text):
+    for raw in re.findall(r"\]\(([^)]+)\)", text):
+        if raw.startswith(("https://", "http://", "mailto:", "#")):
+            continue
+        target = unquote(raw.split("#", 1)[0])
+        if (not target or target.startswith("/") or "\\" in target or ":" in target):
+            raise ValueError(f"{name} · invalid relative link")
+        parts = list(PurePosixPath(name).parent.parts)
+        for part in target.split("/"):
+            if part == "..":
+                if not parts:
+                    raise ValueError(f"{name} · link outside project")
+                parts.pop()
+            elif part not in ("", "."):
+                parts.append(part)
+        if parts and not local(root, "/".join(parts)).exists():
+            raise ValueError(f"{name} · missing local link · {target}")
+
+
+EVENT_DATE = re.compile(
+    r"^\s*(?:(?:[-*+]|\d+\.)\s+)?(?:\*\*)?(\d{4})(?:-|年)(\d{1,2})(?:-|月)(\d{1,2})(?:日)?(?!\d)"
+)
+WAITING = re.compile(
+    r"等待|意见待|未收到|未回复|尚未|待核|待补|待定|未确认|未完成|未审|待收|未回|未送|未反馈|"
+    r"\b(?:awaiting|waiting|pending|unknown|unconfirmed|not yet|no reply|no feedback|not received)\b",
+    re.I,
+)
+ITEM_ID = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z][A-Za-z0-9]{0,15}[-_]\d+|[vV]\d+(?:\.\d+)*)(?![A-Za-z0-9])")
+
+
+def source_events(root, sources, excluded):
+    """Only explicitly named plain text sources. Do not print or persist their contents."""
+    events = []
+    for path in dict.fromkeys(sources):
+        if (PurePosixPath(path).suffix.lower() not in (".md", ".txt")
+                or path.casefold() in excluded):
+            raise ValueError("Choose a separate project-relative .md or .txt source")
+        check_text("source", path)
+        lines = read(root, path).splitlines()
+        found = False
+        for number, line in enumerate(lines, 1):
+            match = EVENT_DATE.match(line)
+            if not match:
+                continue
+            try:
+                day = dt.date(*map(int, match.groups())).isoformat()
+            except ValueError:
+                raise ValueError(f"{path} L{number} · invalid event date") from None
+            events.append((day, path, number, set(ITEM_ID.findall(line))))
+            found = True
+        if not found:
+            events.append(("", path, 0, set()))
+    return sorted(events)
+
+
+def timeline(records, events, zh):
+    """Order by the original event date. Keep the full reason and state in view."""
+    rows = []
+    for code, block in records.items():
+        lines = block.splitlines()
+        day, state, _, reason, _ = (line.partition(" · ")[2].strip() for line in lines[1:6])
+        rows.append((day, int(code[1:]), state, code, block, reason))
+    print("决定沿革 · 逐项核对当时的范围与原理由" if zh else
+          "Decision history · check scope and original rationale at each step")
+    for day, _, state, code, block, reason in sorted(rows):
+        print("\n" + block)
+        if re.fullmatch(r"(?i)(?:未记录|未说明|待核实|不详|未知|无|unknown|not (?:stated|recorded|given)|n/a)[。.]?", reason):
+            print("! 回查原文 · 若有用途或预期目标，请保留在当时的理由中。无依据时保留未知。" if zh else
+                  "! Check the source for an original goal. Leave it unknown when unsupported.")
+        if state in ("已取代", "已撤回", "superseded", "withdrawn"):
+            others = set(re.findall(DECISION_ID, block)) - {code}
+            if not any(code in re.findall(DECISION_ID, records.get(other, "")) for other in others):
+                print("! 待核对 · 未找到双向关联的变更记录" if zh else
+                      "! Review · no reciprocal decision link found")
+    if not rows:
+        print("无独立决策记录，请查交接历史。" if zh else "No separate decisions. Check dated history.")
+    dates = {row[0] for row in rows}
+    for day, path, number, _ in events:
+        if not day:
+            print(f"! {path} · " + ("未识别日期，需直接查看" if zh else "Check undated source directly."))
+        elif day not in dates:
+            print(f"! {path} L{number} · {day} · " + (
+                "无同日决策条目，核对是否遗漏事件" if zh else "No decision dated this day. Check for missing events."))
+
+
+def review(chosen, decision_file, t, events, zh, chat=None):
+    """Pair claims with source locations. A matching date or ID cannot prove a claim."""
+    print("逐条核对 · 旧说法 → 原件中的新证据 → 仍有效和已过期的部分" if zh else
+          "Compare each claim with its source. Distinguish stale and still-valid parts.")
+    known_ids = set()
+    for name, text in chosen.items():
+        if name == decision_file:
+            continue
+        print(f"\n{name}")
+        heading = ""
+        for n, line in enumerate(text.splitlines(), 1):
+            if line.startswith("## "):
+                heading = line[3:].strip()
+                continue
+            if not line.strip():
+                continue
+            current_heading = chat.heading if chat else t["current"]
+            if chat and heading != current_heading and heading.casefold() not in LIMITS | NEXT:
+                continue
+            if not chat and heading in ("", t["history"], t["git_title"], t["pages"], t["footer"]):
+                continue
+            pending = WAITING.search(line)
+            if not chat and not pending and heading != current_heading:
+                continue
+            print(f"{'!' if pending else ' '} L{n} · {line}")
+            ids = set(ITEM_ID.findall(line))
+            known_ids.update(ids)
+            if ids:
+                for day, path, number, refs in events:
+                    if ids & refs:
+                        print(f"    ↳ {path} L{number} · {day}")
+    if not events:
+        print("\n未提供原件。用 --source 指定获准的材料，或直接核对原文。" if zh else
+              "\nNo sources supplied. Use --source for approved evidence or compare manually.")
+        return
+    print("\n原件定位 · 逐条查看，包括同日补记" if zh else
+          "\nSource locations · include same-day additions")
+    # A date mentioned in a filename or a later summary update is not evidence coverage.
+    history_days = set()
+    for name, text in chosen.items():
+        if name != decision_file:
+            if chat:
+                for _, history in select(chat.chunks, HISTORY):
+                    history_days.update(match[2] for line in history.splitlines()
+                                        if (match := DATED_ROW.match(line)))
+            else:
+                history = sections(name, text).get(t["history"], "")
+                history_days.update(re.findall(rf"^- ({DATE}) · ", history, re.M))
+    by_item = {}
+    for day, path, number, refs in events:
+        if not day:
+            print(f"! {path} · " + ("未识别日期，请直接核对" if zh else "No dated lines. Inspect directly."))
+            continue
+        flag = ""
+        if day not in history_days:
+            flag = " · " + ("无同日交接历史，优先核对" if zh else "No same-day handoff history. Review first.")
+        print(f"{path} L{number} · {day}{flag}")
+        for item in refs & known_ids:
+            by_item.setdefault(item, []).append(f"{day} ({path} L{number})")
+    if by_item:
+        print("\n逐版本核对 · 同一编号只表示待核线索" if zh else
+              "\nBy item · matching IDs are only leads")
+        for item, entries in sorted(by_item.items()):
+            print(f"{item} · " + " → ".join(entries))
+        print("按时间和实际改动核对。不能用后来的反馈解释此前的修改。需有收到并采纳的依据。" if zh else
+              "Check timing, requested changes and adoption. Later feedback alone cannot explain an earlier edit.")
+    print("! 标记是复核提示。对照原件后写明过期条目、来源和当前结论。" if zh else
+          "! marks a review cue. Verify original evidence before declaring a claim stale or consistent.")
+
+
+def excerpts(root, specs):
+    """Only explicitly selected local text. Validate the whole request before printing."""
+    requested = {}
+    for spec in specs:
+        if len(spec.splitlines()) != 1 or spec != spec.strip():
+            raise ValueError("Expected one source per option")
+        check_text("source", spec)
+        match = re.fullmatch(r"([^#]+\.(?:md|txt))(?:#L([1-9][0-9]{0,7})(?:-L?([1-9][0-9]{0,7}))?)?", spec, re.I)
+        if not match:
+            raise ValueError("Expected relative file.md or file.txt#L2-L5")
+        name, start, stop = match.groups()
+        requested.setdefault(name, []).append((int(start or 1), int(stop or start or 0)))
+    output = []
+    chars = 0
+    for name, ranges in requested.items():
+        lines = read(root, name).splitlines()
+        numbers = set()
+        for start, end in ranges:
+            end = end or len(lines)
+            if not 1 <= start <= end <= len(lines):
+                raise ValueError(f"{name} · invalid line range · {len(lines)} line(s)")
+            if end - start >= 300:
+                raise ValueError("Choose up to 300 lines with #L1-L5")
+            numbers.update(range(start, end+1))
+        section = name + "\n" + "\n".join(f"L{n} · {lines[n-1]}" for n in sorted(numbers))
+        chars += len(section)
+        if chars > 24000:
+            raise ValueError("Choose shorter excerpts with #L1-L5 (24,000 characters per request)")
+        output.append(section)
+    print("\n\n".join(output))
+    return 0
+
+
+def layout(text):
+    if V1.match(text):
+        lang, pages = parse_index(text)
+        return lang, pages, None
+    chat = Chat.parse(text)
+    return chat.lang, {}, chat
+
+
+def validate_refs(blocks, records):
+    for name, entries in blocks.items():
+        refs = set(re.findall(rf"(?<![A-Za-z0-9]){DECISION_ID}(?![A-Za-z0-9])", "\n".join(entries)))
+        if refs - records.keys():
+            raise ValueError(f"{name} · unknown decision ID · {sorted(refs - records.keys())[0]}")
+
+
+def scope_path(pages, area):
+    if not area:
+        return INDEX
+    if area not in pages or area == "decisions":
+        keys = ", ".join(k for k in pages if k != "decisions")
+        raise ValueError("Unknown area · available keys · " + (keys or "none"))
+    return pages[area]
+
+
+# Preview and guarded replacement of a single summary
+KEYS = ("updated", "status", "confirmed", "open", "next", "evidence")
+LINE = re.compile(r"^(\s*(?:[-*+]\s+)?(?:\*\*)?([^*·:：]+?)(?:\*\*)?\s*[·:：]\s*)(.*?)([ \t]*)$")
+
+
+def unique_pairs(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate field in update")
+    return obj
+
+
+def read_update(stream):
+    raw = stream.read(32769)
+    if len(raw.encode("utf-8")) > 32768:
+        raise ValueError("Update exceeds 32 KiB")
+    try:
+        data = json.loads(raw, object_pairs_hook=unique_pairs)
+    except RecursionError:
+        raise ValueError("Expected one flat update object") from None
+    allowed = set(KEYS[1:]) | {"history"}
+    if (not isinstance(data, dict) or not {"evidence", "history"} <= data.keys()
+            or data.keys() - allowed or not data.keys() & set(KEYS[1:5])):
+        raise ValueError("Supply history, evidence and changed fields from status, confirmed, open, next")
+    for key, value in data.items():
+        if (not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1
+                or value != value.strip() or value in ("...", "…") or "\x00" in value):
+            raise ValueError(f"Expected one nonempty line for {key}")
+        check_text("update", value)
+    return data
+
+
+DATED_ROW = re.compile(r"^((?:[-*+] )?(?:\*\*)?)(\d{4}-\d{2}-\d{2})((?:\*\*)?\s*[·：:]\s*)\S")
+
+
+def edit_summary(text, labels, data, day):
+    """Only update unambiguous fields in a flat summary. Preserve all unrelated characters."""
+    spans = list(page_sections(text))
+
+    def span(titles):
+        found = [(start, end) for title, start, end, _ in spans if title.casefold() in titles]
+        if len(found) != 1:
+            raise ValueError("Need exactly one summary and one history · edit this layout manually")
+        return found[0]
+
+    cur, end = span(CURRENT)
+    hist, stop = span(HISTORY)
+    lines = text.split("\n")
+    aliases = {key.casefold(): field for key, field in zip(labels, KEYS)}
+    aliases.update({"更新日期": "updated", "整理日期": "updated"})
+    positions = {}
+    seen = set()
+    for i in range(cur + 1, end):
+        if not lines[i].strip():
+            continue
+        row = LINE.fullmatch(lines[i])
+        if row is None or lines[i][0].isspace() or not row[3].strip():
+            raise ValueError("Ambiguous summary · keep this layout and edit manually")
+        label = row[2].strip().casefold()
+        key = aliases.get(label)
+        if not label or label in seen or key in positions:
+            raise ValueError("Duplicate or ambiguous field · review before editing")
+        seen.add(label)
+        if key is not None:
+            positions[key] = i, row
+    required = {"updated", "status", "evidence"} | (data.keys() - {"history"})
+    if not required <= positions.keys():
+        raise ValueError("Missing a target field, status, date or evidence · edit manually")
+    old = positions["updated"][1][3]
+    if (not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:\s*整理(?:[；，。].*)?)?", old)
+            or dt.date.fromisoformat(old[:10]) > day):
+        raise ValueError("Check the date before updating this handoff")
+
+    # Mirror the first record's bullet, bold formatting and separator without reformatting old rows.
+    start = next((i for i in range(hist + 1, stop) if lines[i].strip()), None)
+    first = DATED_ROW.match(lines[start]) if start is not None else None
+    if not first:
+        raise ValueError("Expected dated history · edit manually")
+    previous = day
+    for line in lines[start:stop]:
+        event = DATED_ROW.match(line)
+        if event:
+            event_date = dt.date.fromisoformat(event[2])
+            if event_date > previous:
+                raise ValueError("Expected newest-first history · edit manually")
+            previous = event_date
+    if not any(key in data and data[key] != positions[key][1][3] for key in KEYS[1:5]):
+        raise ValueError("No change to active fields · nothing written")
+    for key, (i, row) in positions.items():
+        if key in data or key == "updated":
+            value = day.isoformat() + old[10:] if key == "updated" else data[key]
+            lines[i] = row[1] + value + row[4]
+    lines.insert(start, first[1] + day.isoformat() + first[3] + data["history"])
+    return "\n".join(lines)
+
+
+def preview_id(root, name, original, changed, dependencies):
+    # Bind confirmation to this project, target, old bytes, day and proposed change.
+    key = b"\0".join((os.fsencode(root), name.encode(), original, changed, *dependencies))
+    return hashlib.sha256(key).hexdigest()
+
+
+def replace_page(path, original, changed):
+    """Serialize helper writes and check for external edits immediately before replacement."""
+    lock = path.with_name("." + path.name + ".project-memory.lock")
+    with lock.open("xb"):
+        pass
+    temp = None
+    try:
+        current = path.lstat()
+        if not stat.S_ISREG(current.st_mode) or current.st_nlink != 1:
+            raise ValueError("Need a regular, unaliased page for update")
+        if not os.access(path, os.W_OK) or not (current.st_mode & 0o222):
+            raise ValueError("Page is read-only")
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pm-", delete=False) as handle:
+            temp = Path(handle.name)
+            handle.write(changed)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temp.chmod(current.st_mode & 0o777)
+        if path.is_symlink() or path.read_bytes() != original:
+            raise ValueError("Handoff changed during update · read it again")
+        os.replace(temp, path)
+        temp = None
+        if path.read_bytes() != changed:
+            raise ValueError("Page changed after replacement · inspect the saved file")
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+        lock.unlink()
+
+
+def update(root, args):
+    if sys.stdin.isatty():
+        raise ValueError("Pipe an update JSON object via stdin")
+    data = read_update(sys.stdin)
+    home = unwrap(read(root, INDEX))
+    lang, pages, chat = layout(home)
+    name = scope_path(pages, args.area)
+    context_pages = {INDEX: home} if name != INDEX else {}
+    original = read_bytes(root, name)
+    raw = original.decode("utf-8")
+    check_text(name, raw)
+    lf = raw.replace("\r\n", "\n")
+    if "\r" in lf or ("\r\n" in raw and "\n" in raw.replace("\r\n", "")):
+        raise ValueError("Mixed or unsupported line endings · edit manually")
+    text = unwrap(lf)
+    if name == INDEX and text != home:
+        raise ValueError("Memory changed during read · retry")
+    t = LABELS[lang]
+    if not chat:
+        handoff(name, text, t, None)
+    modified = edit_summary(text, t["fields"], data, dt.date.today())
+    if chat:
+        current = Chat.parse(modified).summary()
+    else:
+        blocks = handoff(name, modified, t, None)
+        current = blocks[0]
+        log = pages.get("decisions")
+        records = {}
+        if log:
+            context_pages[log] = read(root, log)
+            records = decisions(log, context_pages[log], lang)
+        validate_refs({name: blocks}, records)
+    check_counts(name, current)
+    links(root, name, modified)
+    proposed = lf.replace(text, modified, 1)
+    if "\r\n" in raw:
+        proposed = proposed.replace("\n", "\r\n")
+    changed = proposed.encode("utf-8")
+    if len(changed) > 2_000_000:
+        raise ValueError("Updated page would exceed 2 MB")
+    token = preview_id(root, name, original, changed, [s.encode() for s in context_pages.values()])
+    if not args.apply:
+        print("Preview only · " + name)
+        print("\n".join(difflib.unified_diff(text.splitlines(), modified.splitlines(),
+                                            fromfile=name, tofile=name, lineterm="", n=1)))
+        print("Apply after review · --apply --expect " + token)
+        return 0
+    if token != args.expect:
+        raise ValueError("Preview no longer matches · reread and preview again")
+    for page, previous in context_pages.items():
+        latest = read(root, page)
+        if (unwrap(latest) if page == INDEX else latest) != previous:
+            raise ValueError("Shared context changed · preview again")
+    context(root, args.expect_branch)
+    replace_page(local(root, name), original, changed)
+    print("Updated and read back · " + name + "\n" + current)
+    return 0
+
+
+def report(root, info, args):
+    home = unwrap(read(root, INDEX))
+    lang, pages, chat = layout(home)
+    t = LABELS[lang]
+    scope_path(pages, args.area)
+    if chat and args.stale_days is not None:
+        raise ValueError("Use --stale-days with a v1 checkpoint. Verify chat dates manually.")
+    chosen = {INDEX: home}
+    decision_file = pages.get("decisions")
+    audit = args.check or args.find or args.review
+    for key, path in pages.items():
+        if (key == args.area or args.all or (not args.area and audit)
+                or (key == "decisions" and (audit or args.timeline))):
+            chosen[path] = read(root, path)
+    excluded = {p.casefold() for p in (INDEX, *pages.values())}
+    events = source_events(root, args.source, excluded)
+    blocks = {}
+    records = {}
+    counts = 0
+    cautions = []
+    for name, text in chosen.items():
+        if args.check:
+            links(root, name, text)
+        if name == decision_file:
+            records = decisions(name, text, lang)
+            blocks[name] = list(records.values())
+            continue
+        entries = [chat.summary()] if chat else handoff(name, text, t, args.stale_days)
+        if not args.find:
+            try:
+                counts += check_counts(name, entries[0])
+            except ValueError as error:
+                if args.check:
+                    raise
+                cautions.append(str(error))
+        if args.find:
+            skip = () if chat else (t["current"], t["history"])
+            extra = searchable(sections(name, text), skip)
+            entries = list(extra) if chat else entries + list(extra)
+        if args.brief:
+            results = brief(sections(name, text))
+            if results:
+                entries[0] += "\n\n" + results
+        blocks[name] = entries
+    if not chat and (args.check or args.timeline):
+        validate_refs(blocks, records)
+    print(version(root, info, chosen.keys()))
+    if chat:
+        print(chat.notice())
+    for warning in cautions:
+        print("! " + warning + (" · 暂停引用这组数字，核对相应原件。" if lang == "zh" else
+                                " · Check this claim before using the numbers."))
+    if info and not args.find and sections(INDEX, home).get(t["git_title"]):
+        remind_git(root, t)
+    if args.timeline:
+        if chat:
+            for heading, body in select(chat.chunks, DECISIONS | HISTORY):
+                print("## " + heading + "\n" + body)
+            print("As recorded · verify order and decision links manually.")
+            for day, path, number, _ in events:
+                print(f"{path} L{number} · {day or 'undated'}")
+        else:
+            timeline(records, events, lang == "zh")
+        return 0
+    if args.review:
+        review(chosen, decision_file, t, events, lang == "zh", chat=chat)
+        return 0
+    if args.check:
+        scope = ("portable sections" if chat else
+                 f"{len(chosen)} page(s) · {len(records)} decision(s) · structure, dates, IDs")
+        print(f"OK · {scope} · {counts} count equation(s) · common private markers and simple local links only")
+        return 0
+    count = 0
+    for name, entries in blocks.items():
+        if args.find:
+            display = [e for e in entries if args.find.casefold() in e.casefold()]
+        else:
+            display = entries[:1] if name != decision_file else []
+        if display:
+            print(f"\n{name}\n" + "\n\n".join(display))
+            count += len(display)
+    if not count:
+        print("No match in selected handoffs or decisions.")
+        return 1
+    if not args.find and not args.all and not args.area:
+        keys = ", ".join(k for k in pages if k != "decisions")
+        if keys:
+            print(f"\n--area · {keys}")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--version", action="version", version=VERSION)
+    parser.add_argument("--root", type=Path, help="project root (defaults to Git root or current folder)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inspect", action="store_true", help="list known project guides and memory markers")
+    mode.add_argument("--init", action="store_true", help="preview a new Markdown handoff")
+    mode.add_argument("--check", action="store_true", help="validate indexed pages without editing")
+    mode.add_argument("--timeline", action="store_true", help="show decisions by original date with reasons and link warnings")
+    mode.add_argument("--review", action="store_true", help="locate claims to compare with approved evidence")
+    mode.add_argument("--find", metavar="TEXT", help="find matching handoff and decision blocks")
+    mode.add_argument("--brief", action="store_true", help="summary and reusable results, without opening sources")
+    mode.add_argument("--excerpt", action="append", metavar="PATH[#L3-L5]",
+                      help="read only named, permitted evidence. Repeat for multiple excerpts")
+    mode.add_argument("--update", action="store_true", help="preview one summary update and history entry from JSON on stdin")
+    parser.add_argument("--expect", metavar="ID", help="preview ID required for --update --apply")
+    parser.add_argument("--source", action="append", default=[], metavar="PATH",
+                        help="repeat with --review or --timeline for permitted project-relative .md or .txt evidence")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--area", help="include only this area plus shared context")
+    scope.add_argument("--all", action="store_true", help="include all areas")
+    parser.add_argument("--expect-branch", help="stop if this Git branch is not checked out")
+    parser.add_argument("--stale-days", type=int, help="flag older summaries with --check")
+    setup = parser.add_argument_group("with --init")
+    parser.add_argument("--apply", action="store_true", help="apply a setup or reviewed summary update")
+    setup.add_argument("--no-git-reminders", action="store_true",
+                       help="omit Git reminders and the automatic AGENTS.md during setup")
+    setup.add_argument("--lang", choices=LABELS, help="generated page language (default en)")
+    setup.add_argument("--profile", choices=("light", "project", "areas", "team"))
+    setup.add_argument("--section", action="append", default=[], metavar="KEY=TITLE",
+                       help="repeat for each area or team role")
+    setup.add_argument("--entry", action="append", choices=ENTRY_FILES, default=[],
+                       help="create a short assistant guide when absent")
+    args = parser.parse_args()
+    if args.source and not (args.review or args.timeline):
+        parser.error("--source requires --review or --timeline")
+    if args.update and args.all:
+        parser.error("Update one page at a time")
+    if args.apply and not (args.init or args.update):
+        parser.error("--apply requires --init or --update")
+    if bool(args.expect is not None) != (args.apply and args.update):
+        parser.error("Use --expect ID only with --update --apply")
+    if (args.init or args.inspect or args.timeline or args.excerpt) and (args.area is not None or args.all):
+        parser.error("Area filters are for existing handoffs")
+    if not args.init and (args.lang or args.profile or args.section or args.entry
+                          or args.no_git_reminders):
+        parser.error("Setup options require --init")
+    if args.stale_days is not None and (not args.check or args.stale_days < 0):
+        parser.error("--stale-days requires --check and a non-negative number")
+    if any(v is not None and not v.strip() for v in (args.find, args.area, args.expect_branch)):
+        parser.error("Provide a nonempty query, area or branch")
+    if args.root is not None:
+        root = args.root.resolve(strict=True)
+    else:
+        cwd = Path.cwd()
+        top = git(cwd, "rev-parse", "--show-toplevel")
+        root = Path(top).resolve() if top else cwd
+        if (args.init or args.update) and root != cwd:
+            raise ValueError("Run writes at the project root or specify --root explicitly")
+    if not root.is_dir():
+        raise ValueError("--root must be a directory")
+    info = context(root, args.expect_branch)
+    if args.inspect:
+        inspect_project(root, info)
+        return 0
+    if args.init:
+        initialize(root, info, args)
+        return 0
+    if args.excerpt:
+        return excerpts(root, args.excerpt)
+    if args.update:
+        return update(root, args)
+    return report(root, info, args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, OSError) as error:
+        print(f"project-memory · {error}", file=sys.stderr)
+        sys.exit(2)
