@@ -53,3 +53,7 @@ Keep the previous copy for comparison. A model may overstate progress. Check thr
 - Are the reasons for earlier decisions, unresolved questions and maintenance instructions still intact?
 
 Share only material you are allowed to share. Review text and attachments for sensitive information. **Keep your own project memory in a location you control, outside this public repository.**
+
+## For maintainers
+
+Run the [pre-release regression tests](tests/regression/README.md) before each release. The v1 cases are in Chinese.
