@@ -8,35 +8,13 @@ Use Python 3.9+ with its standard library. Replace the paths below. Run at a pro
 python3 /path/to/project-memory/scripts/project_memory.py --root ./example --init --lang zh --section notes=资料 --section product=产品
 ```
 
-This previews a new setup. Add `--apply` to create it. The default language is English. The default profile is `project` or, with sections, `areas`. Use `--profile light` for one file. Use `--profile team` with repeated `--section` options for multiple owners. To select assistant entry points, repeat `--entry AGENTS.md`, `--entry CLAUDE.md` or `--entry GEMINI.md`. Existing files are never replaced. If guides already exist, merge a short reference into the appropriate place only when authorized.
+This previews a new setup. After approval repeat the exact command with `--apply --expect ID` using the reviewed preview ID. The default language is English. The default profile is `project` or, with sections, `areas`. Use `--profile light` for one file. Use `--profile team` with repeated `--section` options for multiple owners. To select assistant entry points, repeat `--entry AGENTS.md`, `--entry CLAUDE.md` or `--entry GEMINI.md`. Existing files are never replaced. If guides already exist, merge a short reference into the appropriate place only when authorized.
 
 Use `--inspect` to check for common entry points. The helper declines initialization when it sees `MEMORY.md`, `memory/`, `HANDOFF.md`, `.project-memory`, `.claude/project-memory` or an existing Git memory alias. Read any existing system first. If creating files fails midway, inspect the reported paths before retrying. The helper never cleans up user files.
 
 ## Smallest working file
 
-For a manual start, save the following as `MEMORY.md`, replace the dates and facts, and edit with any text editor. English and Chinese field names come from the selected language. Keep the first line and the field order when using the CLI.
-
-```md
-<!-- project-memory v1 en light -->
-# Project memory
-
-## Current handoff
-
-- Updated · 2026-01-12
-- Status · Glossary draft 3 sent for review.
-- Confirmed · Reviewer has the draft.
-- Open · Technical terms still need verification.
-- Next · Writer checks the annotated draft when it arrives.
-- Evidence · Review receipt dated 2026-01-12.
-
-## Git commit reminders
-
-If using Git, check `git status --short --branch` on arrival and after the final edit. Flag pending work. Commit only the explicitly authorized changes, preserve unrelated drafts and verify the result. Push only with separate approval.
-
-## History
-
-- 2026-01-12 · Sent draft 3 to resolve conflicting terms.
-```
+Use `--init --profile light` to see the v1 skeleton in the selected language. Keep its first line and field order. Substitute only verified project facts. For an initial handoff with real content, pass `--data` as described in [the workflow guide](usage.md).
 
 Each current field occupies one line with a space on each side of `·`. Use ISO dates. Prepend history entries, newest first, and indent continuation lines. The summary date must cover the latest entry. Do not backdate an unverified change.
 
@@ -53,27 +31,7 @@ Generated project, areas and team pages add a section above history in `MEMORY.m
 
 In Chinese, the heading is `## 交接索引`. The index is the only page registry. Keys use lowercase ASCII letters, digits, hyphens or underscores, start with a letter or digit and have at most 48 characters. Keep `decisions` for decisions. `root` and `all` are reserved. To add an area, use an existing area page as a **format** example, write the new area's own facts and add one index row. To rename its file, update the link. Keep these Markdown files under `memory/`. No symlinks. The script never walks the directory looking for other notes.
 
-Make each decision a separate level-two heading on the decision page. Use `D` followed by three or more digits. Copy the fields and state vocabulary from the generated page. An example in each language follows.
-
-```md
-## D001 · Pilot audience
-
-- Date · 2026-01-10
-- State · accepted
-- Decision · The editor limited the first trial to volunteer readers.
-- Reason · Invitations require the revised accessibility checklist.
-- Source · Editorial review on 2026-01-10. Public release remains undecided.
-```
-
-```md
-## D001 · 试读范围
-
-- 日期 · 2026-01-10
-- 状态 · 已确认
-- 内容 · 主编决定首轮只邀请志愿者试读。
-- 理由 · 扩大邀请前需要修订无障碍检查表。
-- 依据 · 2026-01-10 编辑例会。公开发布仍待讨论。
-```
+Make each decision a separate level-two heading on the decision page. Use `D` followed by three or more digits. Copy the fields and state vocabulary from the generated page. The five fields in order are Date, State, Decision, Reason, Source (日期、状态、内容、理由、依据). Keep cross-references in Decision. Use a single allowed state and no extra fields.
 
 Keep one record per event. If a proposal led to a narrower approval, retain the original proposal separately as `proposed` or `建议`. On a later reversal, preserve the original approval date, approver, scope and reason in the approved record. Update its status to `withdrawn` / `已撤回` or `superseded` / `已取代`. Give the change its own ID, date, author and reason. Link both ways in the decision text, using plain IDs. Use `rejected` / `已否决` only when a proposal was declined. For a light project, keep events in dated history without reserved IDs.
 
@@ -91,6 +49,7 @@ Only reference IDs that exist. Run `--timeline` for chronological review and `--
 | `--excerpt notes/trips.md#L3` | Return a permitted local source excerpt. Repeat to combine ranges and files |
 | `--find "D001"` | Matching current, history, decision and other project text blocks, ignoring case |
 | `--update` | Preview one page update from JSON on stdin. Supply the same input and add `--apply --expect ID` for an authorized write |
+| `--withdraw ID` | Preview changes to the overview and an accepted v1 decision together. See [the workflow guide](usage.md) |
 | `--timeline --source minutes.md` | Chronological decision records, missing reciprocal links on withdrawn or superseded choices, and source dates with no separate decision |
 | `--review --source deliveries.md` | Current claims and waiting items, with page line numbers and possible matching source locations |
 | `--check` | Validate all registered pages, dates, decision IDs and states, recognized progress counts, common private markers and simple relative Markdown links |
@@ -111,7 +70,7 @@ Git context is optional. Without `--root`, the reader uses the Git root when ava
 
 ## Commit reminder defaults
 
-At a recognized Git worktree root, all profiles add a nonempty `## Git commit reminders` (Chinese `## Git 提交提醒`) section to the main `MEMORY.md`. This section enables the helper's worktree reminder. For manual setup, keep the corresponding heading in the [minimal example](#smallest-working-file) or the [Chinese template](../examples/one-page/MEMORY.md). No migration is needed for older v1 files without it.
+At a recognized Git worktree root, all profiles add a nonempty `## Git commit reminders` (Chinese `## Git 提交提醒`) section to the main `MEMORY.md`. This section enables the helper's worktree reminder. For manual setup, keep the corresponding heading in the [minimal example](#smallest-working-file). No migration is needed for older v1 files without it.
 
 The default guide is `AGENTS.md` when no recognized guide exists, no explicit entries were requested and the profile is not `light`. An explicit entry includes a link to the reminder section. Use `--no-git-reminders` with `--init` to omit the section and automatic guide. Plain folders keep the original Markdown-only setup. Preview the file list before applying.
 

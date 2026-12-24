@@ -11,7 +11,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-SKILL = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
+SKILL = REPO / "skills/project-memory"
+EXAMPLES = REPO / "examples/skill"
 CLI = SKILL / "scripts" / "project_memory.py"
 sys.path.insert(0, str(CLI.parent))
 import project_memory as pm  # noqa: E402
@@ -24,7 +26,7 @@ class Project(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
         self.root = self.base / "demo"
-        shutil.copytree(SKILL / "examples/transit", self.root)
+        shutil.copytree(EXAMPLES / "transit", self.root)
         self.home = self.root / "MEMORY.md"
 
     def call(self, *args, stdin=None, code=0):
@@ -48,7 +50,8 @@ class Project(unittest.TestCase):
 
     def reset(self, *args):
         self.home.unlink()
-        self.call("--init", *args, "--apply")
+        plan = self.call("--init", *args)
+        self.call("--init", *args, "--apply", "--expect", plan.split("--expect ")[1].split()[0])
 
 
 class Reuse(Project):
@@ -306,7 +309,7 @@ class Updates(Project):
         before = self.snapshot()
         with mock.patch.object(pm.os, "replace", side_effect=OSError):
             with self.assertRaises(OSError):
-                pm.replace_page(self.home, self.home.read_bytes(), b"altered")
+                pm.replace_pages(self.root, {"MEMORY.md": (self.home.read_bytes(), b"altered")}, {})
         self.assertEqual(self.snapshot(), before)
 
 

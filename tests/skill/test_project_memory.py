@@ -9,7 +9,9 @@ import sys
 import tempfile
 import unittest
 
-SKILL = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
+SKILL = REPO / "skills/project-memory"
+EXAMPLES = REPO / "examples/skill"
 CLI = SKILL / "scripts" / "project_memory.py"
 TODAY = dt.date.today().isoformat()
 D001 = f"""
@@ -46,7 +48,8 @@ class ProjectTest(unittest.TestCase):
         return result.stdout + result.stderr
 
     def init(self, *options):
-        self.run_cli("--init", *options, "--apply")
+        plan = self.run_cli("--init", *options)
+        self.run_cli("--init", *options, "--apply", "--expect", plan.split("--expect ")[1].split()[0])
         self.run_cli("--check")
 
     def append(self, path, value):
@@ -82,12 +85,12 @@ class ProjectTest(unittest.TestCase):
         plan = self.run_cli("--init", "--entry", "AGENTS.md", "--section", "book=Book")
         self.assertIn("memory/book.md", plan)
         self.run_cli("--apply", code=2)
-        self.run_cli("--init", "--apply", "--expect-branch", "main", code=2)
+        self.run_cli("--init", "--expect-branch", "main", code=2)
         self.assertEqual(list(self.root.iterdir()), [])
 
-    def test_package_examples_are_self_contained(self):
+    def test_external_examples_are_self_contained(self):
         for example in ("one-page", "guide"):
-            self.root = SKILL / "examples" / example
+            self.root = EXAMPLES / example
             self.run_cli("--check")
             self.run_cli("--all")
         found = self.run_cli("--find", "D002")
@@ -97,7 +100,7 @@ class ProjectTest(unittest.TestCase):
         self.assertIn("第二份反馈", self.run_cli("--area", "walk"))
 
     def test_timeline_orders_backfill_and_keeps_each_original_reason(self):
-        self.root = SKILL / "examples" / "guide"
+        self.root = EXAMPLES / "guide"
         output = self.run_cli("--timeline", "--source", "notes/meeting.md")
         self.assertLess(output.index("## D003"), output.index("## D001"))
         self.assertLess(output.index("## D001"), output.index("## D002"))
@@ -165,7 +168,7 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.root.rglob("*")})
 
     def test_stale_example_passes_structure_but_review_points_to_latest_entry(self):
-        self.root = SKILL / "examples" / "guide"
+        self.root = EXAMPLES / "guide"
         self.run_cli("--check")
         result = self.run_cli("--review", "--source", "notes/returns.md")
         self.assertIn("另一位试走者尚未回复", result)
@@ -237,8 +240,7 @@ class ProjectTest(unittest.TestCase):
     def test_guide_collision_checked_before_writes(self):
         old = self.root / "CLAUDE.md"
         old.write_text("Local rules", encoding="utf-8")
-        self.run_cli("--init", "--entry", "CLAUDE.md", "--entry", "GEMINI.md",
-                     "--apply", code=2)
+        self.run_cli("--init", "--entry", "CLAUDE.md", "--entry", "GEMINI.md", code=2)
         self.assertEqual(list(self.root.iterdir()), [old])
         self.init("--entry", "AGENTS.md", "--entry", "GEMINI.md")
         self.assertEqual(old.read_text(), "Local rules")
@@ -248,22 +250,22 @@ class ProjectTest(unittest.TestCase):
     def test_preserve_existing_memory(self):
         self.home.write_text("Original setup", encoding="utf-8")
         self.assertIn("existing system", self.run_cli("--inspect"))
-        self.run_cli("--init", "--apply", code=2)
+        self.run_cli("--init", code=2)
         self.run_cli("--check", code=2)
         self.assertEqual(self.home.read_text(), "Original setup")
         self.assertFalse(self.log.exists())
 
     def test_detect_existing_system_without_index(self):
         (self.root / ".claude/project-memory").mkdir(parents=True)
-        self.run_cli("--init", "--apply", code=2)
+        self.run_cli("--init", code=2)
         self.assertFalse(self.home.exists())
 
     def test_reject_bad_keys_and_duplicates(self):
         for key in ("", "all", "root", "decisions", "../away", "docs", "docs/notes", "文档"):
-            self.run_cli("--init", "--apply", "--section", "docs=One",
+            self.run_cli("--init", "--section", "docs=One",
                          "--section", key + "=Two", code=2)
-        self.run_cli("--init", "--apply", "--profile", "team", code=2)
-        self.run_cli("--init", "--apply", "--section", "docs=Bad]()", code=2)
+        self.run_cli("--init", "--profile", "team", code=2)
+        self.run_cli("--init", "--section", "docs=Bad]()", code=2)
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_find_full_records_and_keep_reply_context(self):
@@ -353,7 +355,7 @@ class ProjectTest(unittest.TestCase):
         outside.mkdir()
         redirect = self.root / "memory"
         redirect.symlink_to(outside, target_is_directory=True)
-        self.run_cli("--init", "--apply", code=2)
+        self.run_cli("--init", code=2)
         self.assertEqual(list(outside.iterdir()), [])
         redirect.unlink()
         self.init()
@@ -373,7 +375,7 @@ class ProjectTest(unittest.TestCase):
         self.git("commit", "-qm", "Example handoff")
         self.assertIn("clean", self.run_cli("--check", cwd=folder, auto=True))
         self.run_cli("--expect-branch", "other", code=2)
-        self.run_cli("--init", "--apply", cwd=folder, auto=True, code=2)
+        self.run_cli("--init", cwd=folder, auto=True, code=2)
         self.assertFalse((folder / "MEMORY.md").exists())
         self.append(self.log, D001)
         self.assertIn("local changes", self.run_cli("--find", "volunteers", auto=True))
@@ -389,10 +391,11 @@ class ProjectTest(unittest.TestCase):
         self.git("add", "prior.txt")
         prior = self.git("ls-files", "--stage")
         config = self.git("config", "--local", "--list")
-        self.assertIn("AGENTS.md", self.run_cli("--init", "--lang", "zh"))
+        plan = self.run_cli("--init", "--lang", "zh")
+        self.assertIn("AGENTS.md", plan)
         self.assertFalse(self.home.exists())
         self.assertFalse((self.root / "AGENTS.md").exists())
-        result = self.run_cli("--init", "--apply", "--lang", "zh")
+        result = self.run_cli("--init", "--apply", "--lang", "zh", "--expect", plan.split("--expect ")[1].split()[0])
         self.assertIn("已暂存 · 未跟踪", result)
         self.assertIn("git status --short --branch", self.home.read_text(encoding="utf-8"))
         self.assertIn("MEMORY.md#git-提交提醒", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
@@ -437,7 +440,7 @@ class ProjectTest(unittest.TestCase):
         old = self.root / "CLAUDE.md"
         old.write_text("Project-specific workflow", encoding="utf-8")
         self.assertNotIn("AGENTS.md", self.run_cli("--init"))
-        self.run_cli("--init", "--entry", "CLAUDE.md", "--apply", code=2)
+        self.run_cli("--init", "--entry", "CLAUDE.md", code=2)
         self.assertFalse(self.home.exists())
         self.init("--profile", "team", "--section", "edit=Edit", "--entry", "GEMINI.md")
         self.assertFalse((self.root / "AGENTS.md").exists())
@@ -469,7 +472,7 @@ class ProjectTest(unittest.TestCase):
         self.assertNotIn("git status", self.home.read_text(encoding="utf-8"))
         self.assertNotIn("Git commit reminders", self.run_cli("--check"))
         old = self.home.read_bytes()
-        self.run_cli("--init", "--apply", code=2)
+        self.run_cli("--init", code=2)
         self.assertEqual(old, self.home.read_bytes())
         self.assertFalse((self.root / "AGENTS.md").exists())
         self.assertIn("selected pages local changes", self.run_cli())
@@ -503,7 +506,7 @@ class ProjectTest(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "--local", "alias.memory", "!echo run > marker")
         self.assertIn("alias.memory", self.run_cli("--inspect"))
-        self.run_cli("--init", "--apply", code=2)
+        self.run_cli("--init", code=2)
         self.assertFalse((self.root / "marker").exists())
         self.assertFalse(self.home.exists())
 
