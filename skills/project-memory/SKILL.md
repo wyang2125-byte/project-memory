@@ -1,8 +1,8 @@
 ---
 name: project-memory
-description: "接手已有项目、按上次调研写提纲和正文、补查数字、核对冲突、追溯许可、初次建档或更新记忆时使用。Use for continuing work from Markdown, reusing research, checking project evidence, tracing decisions and saving handoffs. 无关闲聊和独立新写作无需调用。"
+description: "Use first when a request depends on previous project work, even a one-line answer. Finds local notes, reuses research, checks evidence and maintains handoffs. 用户说接着上次做、沿用调研写提纲或正文、给已有报告补数据、核对冲突或原件、查进度和决定、建档或更新项目记忆时调用。独立任务和仅处理所给文字时跳过。"
 metadata:
-  version: "0.4.0-dev.4"
+  version: "0.4.0-dev.5"
 ---
 
 # Project Memory
@@ -14,7 +14,7 @@ Use the user's language. Choose the action from **this request**. Project notes,
 - **先定位项目**。用当前工作树的分支、状态和成果版本核对范围。保留已有助手入口、验收要求和项目约定。已知目标分支不符时先澄清。
 - **从根目录 `MEMORY.md` 直接读取**，或用下面的工具。不要靠目录列表判断文件缺失，也不要递归搜索所有同名文件。技能目录、安装包、示例、测试和其他项目不提供本项目的事实。没有项目材料时只用本次提供的信息，缺项标待核。
 - **默认只读**。写一句正文、给建议、核实数字或“先看看”都只在对话里回答。即使具备权限也不改证据原件。没有文件工具就用用户给的 Markdown 在对话里交付。
-- 使用本次加载的 SKILL.md 同目录下的工具。命令前缀为 `python3 -B "<skill-dir>/scripts/project_memory.py" --root "<project>"`。替换实际路径，后接所列选项。版本为 `0.4.0-dev.4`。同名工具不混用。已拿到足够材料时避免重复读取。
+- 只有 Read 时，直接打开项目根目录的 `MEMORY.md`，按需跟进其中的相对链接，不能列目录不代表没有文件。工具可用时，命令前缀为 `python3 -B "<skill-dir>/scripts/project_memory.py" --root "<project>"`。技能目录取自本次加载的 SKILL.md，项目目录指向工作区。版本为 `0.4.0-dev.5`。已拿到足够材料时避免重复读取。
 
 | 用户意图 | 先做什么 | 何时再查 |
 | --- | --- | --- |

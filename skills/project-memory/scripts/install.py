@@ -80,13 +80,20 @@ def runtime(name):
     return bundle
 
 
-def entry(folder, name):
+def entry(client, folder, name):
+    """Identify the local skill before the agent starts looking for project facts."""
+    path = f"./{folder}/SKILL.md"
+    if client == "claude":
+        action = (f'First tool call must be Skill(skill="{name}"). '
+                  f'If the Skill tool is unavailable, Read `{path}` first.')
+    else:
+        action = f"先读取本项目的 `${name}` 正文 `{path}`。"
     return f"""# Project Memory · {version(SOURCE)}
 
-涉及建档、项目接手、沿用调研、核对资料或更新记录，先用 Read 或 cat 直接读 ./{folder}/SKILL.md，再按需读取 ./MEMORY.md。只使用 {name}。禁止在父目录或技能目录搜索项目资料。
-项目工具前缀为 python3 -B {folder}/scripts/project_memory.py --root . 。只读接手有未回信时核对相关收件记录。只依据已提供的事实。
-先看建档内容就只给六项预览，不写文件。只讨论过目标不能认定已有初稿、已开始执行或新增发布条件。已明确要求保存时直接走工具预览、应用、检查。首次用 --init 传项目事实，记录进展用 --update，撤回决定用 --withdraw。勿直接编辑代替。没有实际工具的 Saved 回执，不得声称已保存。
-无关请求无需调用，也无需打开项目文件。
+仅当任务依赖本项目已有信息，或涉及项目建档和记忆维护时启用。包括接着上次做、沿用调研写提纲或正文、补数据、核对交接与原件的矛盾、查版本与许可。只要一句话也适用。
+{action}
+先加载再查资料或作答。本轮已加载同一版本就沿用。预览不写文件，明确授权保存才走工具。计划、意愿和理由不能当作进展或批准条件。
+独立任务、仅处理给定文字、明确不查项目时跳过，不加载也不读项目资料。
 """
 
 
@@ -97,6 +104,35 @@ def checked_path(root, relative):
         if current.is_symlink():
             raise ValueError("Keep symlinks unchanged · " + relative)
     return current
+
+
+def plan_entry(root, client, folder, name, mode, files):
+    """Offer one local loading hint without replacing a project's own instructions."""
+    if mode == "skill-only" or (client == "codex" and mode == "auto"):
+        print("Skill discovery only · no project instructions will be added")
+        return
+    snippet = entry(client, folder, name).encode()
+    guide = CLIENTS[client][1]
+    rule = f".claude/rules/{name}.md"
+    target = guide if mode == "guide" else rule
+    matched = None
+    for relative in ([guide, rule] if client == "claude" else [guide]):
+        path = checked_path(root, relative)
+        if not path.exists():
+            continue
+        if path.is_file() and path.stat().st_size == len(snippet) and path.read_bytes() == snippet:
+            matched = relative
+            continue
+        # A separate rule can coexist with an unrelated root guide.
+        if relative == target or relative == rule or not path.is_file():
+            print(snippet.decode())
+            raise ValueError("Existing instructions preserved · review " + relative + " or use --skill-only")
+    if matched:
+        print("Project instructions already match · " + matched)
+        return
+    files[target] = snippet
+    print("Project instructions · " + target)
+    print(snippet.decode())
 
 
 def create(root, files):
@@ -123,7 +159,12 @@ def main():
     parser.add_argument("--root", type=Path, required=True, help="existing project directory")
     parser.add_argument("--client", choices=CLIENTS, required=True)
     parser.add_argument("--coexist", action="store_true", help="use a separate project-memory-v04 name")
-    parser.add_argument("--guide", action="store_true", help="also create a missing project entry guide")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--guide", dest="entry", action="store_const", const="guide",
+                      help="use a missing root AGENTS.md or CLAUDE.md as the entry")
+    mode.add_argument("--skill-only", dest="entry", action="store_const", const="skill-only",
+                      help="install only skill files, without the default Claude project rule")
+    parser.set_defaults(entry="auto")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--expect", metavar="ID")
     args = parser.parse_args()
@@ -132,18 +173,15 @@ def main():
     root = args.root.resolve(strict=True)
     if not root.is_dir() or root == Path.home() or root == root.parent or root.is_relative_to(SOURCE):
         raise ValueError("Choose a project folder outside the skill and user configuration")
-    prefix, guide = CLIENTS[args.client]
+    prefix, _ = CLIENTS[args.client]
     name = ALIAS if args.coexist else NAME
     folder = f"{prefix}/skills/{name}"
     checked_path(root, prefix + "/skills")
-    if (root / guide).is_symlink() and args.guide:
-        raise ValueError("Keep existing guide symlink unchanged")
     found = inventory(root, args.client)
     for _, path, v in found:
         print("Detected · " + path + " · " + v)
     print(f"Candidate · {args.client} · {version(SOURCE)} · {folder}/SKILL.md")
     files = {folder + "/" + f: data for f, data in runtime(name).items()}
-    snippet = entry(folder, name).encode()
     target = root / folder
     identical = (target.is_dir() and not target.is_symlink()
                  and all(not f.is_symlink() and (f.is_dir() or f.relative_to(root).as_posix() in files)
@@ -155,24 +193,15 @@ def main():
     if identical:
         files.clear()
         print("Runtime already matches")
-    if args.guide:
-        guide_path = checked_path(root, guide)
-        if guide_path.exists():
-            if not guide_path.is_file() or guide_path.read_bytes() != snippet:
-                print(snippet.decode())
-                raise ValueError("Existing guide preserved · review the proposed lines separately")
-        else:
-            files[guide] = snippet
+    plan_entry(root, args.client, folder, name, args.entry, files)
     if not files:
         print("No changes")
         return
-    digest = hashlib.sha256(os.fsencode(root) + b"\0" + json.dumps(found).encode())
+    digest = hashlib.sha256(os.fsencode(root) + b"\0" + json.dumps([args.entry, found]).encode())
     for path, content in files.items():
         digest.update(path.encode() + b"\0" + hashlib.sha256(content).digest())
     if not args.apply:
         print("Preview only\n" + "\n".join(files))
-        if args.guide:
-            print(snippet.decode())
         print("Apply after review · --apply --expect " + digest.hexdigest())
         return
     if args.expect != digest.hexdigest():

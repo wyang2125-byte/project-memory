@@ -97,6 +97,98 @@ class Guards(unittest.TestCase):
         self.assertEqual((self.root / "CLAUDE.md").read_text(), "user guide")
         self.assertTrue((self.root / ".claude/skills/project-memory/SKILL.md").is_file())
 
+    def test_claude_auto_rule_uses_installed_name_and_keeps_existing_instructions(self):
+        self.old(self.home / "claude/skills/project-memory")
+        guide = self.root / "CLAUDE.md"
+        guide.write_bytes(b"Keep my project conventions.\r\n")
+        args = ["--client", "claude", "--coexist"]
+        rule = self.root / ".claude/rules/project-memory-v04.md"
+        preview = self.call(*args, tool="install")
+        self.assertIn(rule.relative_to(self.root).as_posix(), preview)
+        self.assertFalse(rule.exists())
+        self.call(*args, *self.preview(*args, tool="install"), tool="install")
+        self.assertEqual(guide.read_bytes(), b"Keep my project conventions.\r\n")
+        snippet = rule.read_text(encoding="utf8")
+        self.assertIn(snippet, preview)
+        name = re.search(r'skill="([^"]+)"', snippet)[1]
+        entry = self.root / ".claude/skills" / name / "SKILL.md"
+        self.assertEqual(name, "project-memory-v04")
+        self.assertIn(entry.relative_to(self.root).as_posix(), snippet)
+        self.assertIn("name: " + name + "\n", entry.read_text(encoding="utf8"))
+        self.assertEqual(list(rule.parent.iterdir()), [rule])
+        self.assertFalse((self.root / ".claude/settings.json").exists())
+        installed = self.snapshot()
+        self.assertIn("No changes", self.call(*args, tool="install"))
+        self.assertEqual(installed, self.snapshot())
+
+    def test_claude_skill_only_then_add_rule_with_fresh_approval(self):
+        args = ["--client", "claude"]
+        bare = args + ["--skill-only"]
+        self.call(*bare, "--guide", tool="install", code=2)
+        consent = self.preview(*bare, tool="install")
+        self.call(*args, *consent, tool="install", code=2)
+        self.assertFalse(list(self.root.iterdir()))
+        self.call(*bare, *consent, tool="install")
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+        self.assertFalse((self.root / ".claude/rules").exists())
+        before = self.snapshot()
+        consent = self.preview(*args, tool="install")
+        self.call(*args, *consent, tool="install")
+        rule = self.root / ".claude/rules/project-memory.md"
+        after = self.snapshot()
+        self.assertEqual(set(after) - set(before), {rule.relative_to(self.base), rule.parent.relative_to(self.base)})
+        self.assertTrue(all(after[p] == content for p, content in before.items()))
+        self.assertIn('skill="project-memory"', rule.read_text(encoding="utf8"))
+        self.assertIn("No changes", self.call(*bare, tool="install"))
+        self.assertEqual(after, self.snapshot())
+
+    def test_claude_rule_collision_after_preview_preserves_everything(self):
+        args = ["--client", "claude"]
+        consent = self.preview(*args, tool="install")
+        rule = self.root / ".claude/rules/project-memory.md"
+        rule.parent.mkdir(parents=True)
+        rule.write_bytes(b"Existing rule")
+        before = self.snapshot()
+        self.call(*args, *consent, tool="install", code=2)
+        self.call(*args, "--guide", tool="install", code=2)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_entry_modes_do_not_duplicate_unchanged_instructions(self):
+        for first, second in ((["--guide"], []), ([], ["--guide"])):
+            root = self.base / ("root" if first else "rule")
+            root.mkdir()
+            args = ["--client", "claude"]
+            consent = self.preview(*args, *first, tool="install", root=root)
+            self.call(*args, *first, *consent, tool="install", root=root)
+            before = self.snapshot()
+            self.assertIn("No changes", self.call(*args, *second, tool="install", root=root))
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual((root / "CLAUDE.md").exists(), bool(first))
+            self.assertEqual((root / ".claude/rules/project-memory.md").exists(), not first)
+
+    def test_codex_discovery_stays_skill_only_unless_guide_requested(self):
+        args = ["--client", "codex", "--coexist"]
+        self.call(*args, *self.preview(*args, tool="install"), tool="install")
+        self.assertEqual(list(self.root.iterdir()), [self.root / ".agents"])
+        args.append("--guide")
+        self.call(*args, *self.preview(*args, tool="install"), tool="install")
+        text = (self.root / "AGENTS.md").read_text(encoding="utf8")
+        self.assertIn("$project-memory-v04", text)
+        self.assertIn(".agents/skills/project-memory-v04/SKILL.md", text)
+        self.assertNotIn(".claude/", text)
+
+    @unittest.skipIf(os.name == "nt", "Symlink privileges")
+    def test_claude_rule_does_not_follow_symlinks(self):
+        outside = self.base / "outside"
+        outside.mkdir()
+        folder = self.root / ".claude"
+        folder.mkdir()
+        (folder / "rules").symlink_to(outside, target_is_directory=True)
+        before = self.snapshot()
+        self.call("--client", "claude", tool="install", code=2)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(list(outside.iterdir()))
+
     @unittest.skipIf(os.name == "nt", "Symlink privileges")
     def test_install_rejects_symlink_and_nonempty_target(self):
         args = ["--client", "codex", "--coexist"]

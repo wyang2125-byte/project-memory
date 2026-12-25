@@ -17,7 +17,7 @@ import sys
 import tempfile
 from urllib.parse import unquote
 
-VERSION = "0.4.0-dev.4"
+VERSION = "0.4.0-dev.5"
 INDEX = "MEMORY.md"
 KEY = r"[a-z0-9][a-z0-9_-]{0,47}"
 ENTRY_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")

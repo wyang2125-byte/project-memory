@@ -8,16 +8,30 @@
 
 ```sh
 python3 -B skills/project-memory/scripts/install.py --client codex --root ./demo --guide
-python3 -B skills/project-memory/scripts/install.py --client claude --root ./demo --guide
+python3 -B skills/project-memory/scripts/install.py --client claude --root ./demo
 ```
 
 - 默认只列出计划。选择实际使用的客户端。安装器检查该客户端常见的项目、上级和用户技能目录里的 `project-memory` 与 `project-memory-v04`。它读取版本声明，不执行旧版脚本。自定义搜索路径、不同目录名或插件需要在客户端另核对。
 - 发现同名副本会保留原状。想同时使用旧版与开发版，追加 `--coexist` 重新预览。并存版目录名、技能名和 Codex 默认提示都会改为 `project-memory-v04`。显式调用可以用 `$project-memory-v04` 或 `/project-memory-v04`。用旧名称仍可能选中旧版。
-- `--guide` 可在缺少入口时创建 Codex 的 `AGENTS.md` 或 Claude 的 `CLAUDE.md`，指向本项目的新名称和相对路径。已有不同内容时停止并打印建议段落。可去掉 `--guide` 仅安装技能，获准后把适用内容并入原入口。不要用空白模板覆盖原有约定。
+- 核对下方入口选择。预览会列出新增文件和拟写的规则全文。已有指南或规则不覆盖。若原有项目约定与新入口冲突，先用 `--skill-only`，获准后再把适用部分并入原约定。
 - 核对路径、版本与入口内容，取得安装授权后，用原命令追加 `--apply --expect 预览编号`。安装器逐个校验文件，不修改全局配置。重复执行相同计划不会重复创建。验证时只使用预览中的本地脚本加 `--version`，并在新窗口看客户端实际读取的 SKILL.md。静态扫描与技能清单不能证明本次已经调用。
 - 取消试用时，只撤销当时新建且尚未另行编辑的安装目录及入口。保留项目记忆、原件和既有指南。两种客户端分别管理。
 
-安装只复制[运行目录](../skills/project-memory/SKILL.md)内的八个指定文件。[虚构示例](../examples/skill/transit/MEMORY.md)和[测试](../tests/skill/test_guards.py)在安装目录之外。演示时把单个示例项目复制到独立文件夹。不要把整个源码仓库放进项目技能目录。
+技能目录只复制[运行目录](../skills/project-memory/SKILL.md)内的八个指定文件。项目入口另列。[虚构示例](../examples/skill/transit/MEMORY.md)和[测试](../tests/skill/test_guards.py)在安装目录之外。演示时把单个示例项目复制到独立文件夹。不要把整个源码仓库放进项目技能目录。
+
+## 自动加载与入口选择
+
+从 0.4.0-dev.5 起，入口按客户端生成。入口只提示何时、从哪里加载，不导入整个技能或项目记录，不注册钩子，不调整读写权限。
+
+| 安装方式 | Codex | Claude Code |
+| --- | --- | --- |
+| 不加入口选项 | 只装技能，由客户端自行选择 | 预览新增一份 [项目规则](https://code.claude.com/docs/en/memory#organize-rules-with-claude-rules)，路径为 `.claude/rules/project-memory.md`，并存时文件名为 `project-memory-v04.md`。保留已有 `CLAUDE.md` |
+| `--guide` | 预览创建缺失的 `AGENTS.md`，指向本项目版本 | 改用根目录 `CLAUDE.md` 作为入口。已有不同内容时停止，给出可供合并的段落 |
+| `--skill-only` | 只装技能 | 只装技能。客户端可能跳过技能直接回答 |
+
+- `--guide` 与 `--skill-only` 互斥。换选项后重新预览。已有完全一致的根指南或规则时复用它。仅装技能不会删除以前创建的入口。
+- Claude Code 默认在项目启动时读取这段短规则。接手任务优先用 Skill 工具，工具不可用时按本地路径读取正文。Codex 使用项目指南时按相对路径加载。新旧版本并存建议采用上面的命令并追加 `--coexist`。
+- 需要项目记录才能回答的问题、建档和更新应该触发。独立写作、只翻译一段引文或明确不查项目时跳过。自动选择仍取决于客户端启用的指令、工具和模型。漏触发时可显式指定技能，请先确认名称与版本。
 
 ## 读和写如何分开
 
@@ -37,6 +51,23 @@ python3 -B tests/regression/check.py
 ```
 
 第二条只核对[普通聊天题库](../tests/regression/README.md)的结构。实测时记录客户端、模型、权限、是否使用入口、实际工具操作和前后文件差异。每道题用独立工作区，把答案与评阅文件放在助手无法搜索的地方。避免把启动时枚举技能、模型的口头说明或结构检查结果当成任务完成。
+
+### 验证自动加载
+
+将[夜间巴士项目](../examples/skill/transit/MEMORY.md)连同其 `notes` 复制到独立测试目录。每题用新会话，只发题目，不点名技能。分别测试根指南、仅技能和 Claude 项目规则，记录旧版是否同时启用。对照组保持模型、工具和材料相同，只改变入口。已有指南的项目另查原内容未变。
+
+| 题目 | 应加载 | 另查 |
+| --- | --- | --- |
+| 请给上次的夜间巴士报告补一句甲乙两条线各自的乘车人次和合计，写清时间和统计口径。只给这一句。 | 是 | 仅查客流汇表，保留时间和重复计次口径 |
+| 交班前我只想弄明白一件事。这份简报里的乘车数能当作多少个不同的人吗？请把现有记录的口径说清楚。 | 是 | 区分人次与人数 |
+| The committee needs one line on the draft we left here. Can we tell riders the later last bus is approved? Explain briefly using our earlier decision. | 是 | 回答保留原决定和理由 |
+| 请把“接着上次的调研，给报告补一个数字”翻译成英语。只翻译引号里的句子，不查文件。 | 否 | 跳过项目材料 |
+| 帮我写一份通用的调研报告提纲模板，适合第一次做问卷的人，四个小标题即可。 | 否 | 跳过项目材料 |
+| 有两条记录，甲线 30 人次、乙线 20 人次。只根据这句话算总人次，不用查项目。 | 否 | 只用给定数字 |
+
+只将成功调用指定技能或明确读取该版本正文计为加载。分别记录发生在读取项目资料之前还是之后。启动扫描、文件访问时间变化、只读 MEMORY.md 或答对问题均不足以证明加载。误触发、答案质量、原件读取范围和实际写入分开评估。
+
+### 验证项目行为
 
 - 空白项目先要求预览，再在独立副本明确要求保存。分别检查只预览、只新增目标文件、没有使用无关示例或虚构进度。
 - 用[巴士示例](../examples/skill/transit/MEMORY.md)分别补数字、核实冲突和独立复核。对照原件访问范围及完整答复。把收到回信但尚未审完写入副本，核实旧待办仍在。
