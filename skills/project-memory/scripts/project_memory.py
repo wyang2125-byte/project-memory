@@ -15,9 +15,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import Optional
 from urllib.parse import unquote
 
-VERSION = "0.4.0-dev.8"
+VERSION = "0.4.0-dev.9"
 INDEX = "MEMORY.md"
 KEY = r"[a-z0-9][a-z0-9_-]{0,47}"
 ENTRY_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
@@ -40,7 +41,8 @@ LABELS = {
                    "Initial setup only."],
         "footer": "Notes for the next AI assistant",
         "portable": ("Follow the current request first. Match feedback to the version and order shown to the user. "
-                     "Keep pending proposals separate from decisions. State applicable limits in revised work. "
+                     "Revise only text actually available for that version. Keep each date with its event. "
+                     "Keep proposed interpretations separate from evidence and decisions. State applicable limits in revised work. "
                      "For current replies, check the relevant permitted source before answering. Check only "
                      "important gaps, conflicts or stale claims. For an independent audit, compare the requested "
                      "sources. Keep versions, decisions, reasons and limits on permission. Preserve this note "
@@ -75,7 +77,8 @@ LABELS = {
         "values": ["尚未登记进展。", "已建立交接，任务范围待定。", "目标、主笔和起始版本。",
                    "记录第一个可核实的停点。", "仅完成初始化。"],
         "footer": "给未来 AI 助手的说明",
-        "portable": ("先接住本轮请求。评论方案时按用户看到的版本、原句和顺序定位，区分待审观点与已确认决定。"
+        "portable": ("先接住本轮请求。按用户看到的版本、原句和顺序定位，缺原稿只改能确认的部分。"
+                     "日期紧跟对应事件。改稿新增的解释留作讨论，不写成已有事实或已确认决定。"
                      "问当前反馈先核对获准的对应来源。继续写作时沿用有效成果，在成品中写明适用限制，只补查关键缺口、冲突和过期内容。"
                      "独立复核按指定范围对照原件。保留统计口径、版本、决定和当时理由。"
                      "建议与计划不能证明批准或完成。经授权更新时保留历史和本说明，最新记录放在历史顶部。"),
@@ -931,6 +934,12 @@ RESULT_FIELDS = {"zh": ["版本", "摘录", "可用于", "限制", "出处", "�
                  "en": ["Version", "Summary", "Use", "Limits", "Source", "Recheck"]}
 DELIVERY = {"zh": {"shown": "已展示", "draft": "拟交付"},
             "en": {"shown": "shown", "draft": "draft"}}
+POINT_COUNT = {"zh": "原稿总项数", "en": "Original point count"}
+INTERPRETATION = {"zh": "改写观点（不能作事实依据）", "en": "Interpretation (not evidence)"}
+PROPOSER = {"zh": "提出者 ", "en": "Proposed by "}
+EVENT_LABEL = {"zh": {"shown": "展示日期", "draft": "拟稿日期"},
+               "en": {"shown": "Date shown", "draft": "Draft date"}}
+NO_REVIEW = {"zh": "- 评审意见 · 未登记", "en": "- Review feedback · None recorded"}
 REPLIES = {"zh": {"open": "待定", "accepted": "认可", "rejected": "否决",
                   "change": "要求调整", "withdrawn": "撤回"},
            "en": {"open": "open", "accepted": "accepted", "rejected": "rejected",
@@ -977,7 +986,8 @@ def save_result(text, lang, key, data):
     entries = checkpoints(sections(INDEX, text), lang)
     old = entries.pop(key, None)
     names = "version summary use limits source recheck"
-    exact_keys(result, names + (" replaces" if old else ""))
+    dated = isinstance(result, dict) and bool(result.keys() & {"date", "event"})
+    exact_keys(result, names + (" replaces" if old else "") + (" date event" if dated else ""))
     if old:
         version = fields(key, old.partition("\n")[2], RESULT_FIELDS[lang])[0]
         if version != result["replaces"] or version == result["version"]:
@@ -985,6 +995,12 @@ def save_result(text, lang, key, data):
         # Retain the exact prior values for --find, outside the active brief.
         label = "已取代" if lang == "zh" else "Superseded"
         data["history"] += f" ({label} · `{key}`) " + " | ".join(old.splitlines()[1:])
+    if dated:
+        # Keep the meaning of a date in the same source field, even for older readers.
+        day = valid_date(key, single_line(result["date"], "date"))
+        event = single_line(result["event"], "event")
+        source = single_line(result["source"], "source")
+        result["source"] = f"{source} · {event} {day}"
     values = [single_line(result[field], field) for field in names.split()]
     rows = [f"- {label} · {value}" for label, value in zip(RESULT_FIELDS[lang], values)]
     entry = f"### `{key}`\n" + "\n".join(rows)
@@ -1014,21 +1030,74 @@ def result_brief(chunks, lang, key):
 
 
 @dataclass
+class ResultRef:
+    """A proposal may interpret one saved result without replacing it."""
+    key: str
+    version: str
+    digest: str
+
+    @classmethod
+    def capture(cls, results, lang, key):
+        if key not in results:
+            raise ValueError("Choose an existing result on the same page")
+        record = results[key]
+        version = fields(key, record.partition("\n")[2], RESULT_FIELDS[lang])[0]
+        return cls(key, version, hashlib.sha256(record.encode()).hexdigest())
+
+    def current(self, results, lang):
+        return self.key in results and self == self.capture(results, lang, self.key)
+
+    def label(self, lang):
+        return f"{INTERPRETATION[lang]} · `{self.key}` · {self.version}"
+
+
+@dataclass
 class Presentation:
     heading: str
     delivery: str
     points: dict
+    total: Optional[int] = None
+    basis: Optional[ResultRef] = None
 
-    def render(self, number=None):
+    def metadata(self, lang, stored):
+        lines = []
+        if self.total is not None:
+            lines.append(f"- {POINT_COUNT[lang]} · {self.total}")
+        if self.basis:
+            suffix = f" · <!-- {self.basis.digest} -->" if stored else ""
+            lines.append("- " + self.basis.label(lang) + suffix)
+            if self.shown(lang) and not self.has_feedback():
+                lines.append(NO_REVIEW[lang])
+        return lines
+
+    def render(self, lang, number=None, *, stored=False):
         selected = self.points.values() if number is None else [self.points[number]]
-        return "\n".join([self.heading, self.delivery, *(line for point in selected for line in point)])
+        return "\n".join([self.heading, self.delivery, *self.metadata(lang, stored),
+                          *(line for point in selected for line in point)])
+
+    def complete(self):
+        # The parser already checks that original numbers are positive and increasing.
+        return self.total == len(self.points) == next(reversed(self.points))
+
+    def coverage(self, lang):
+        if self.complete():
+            return ("登记的编号项齐全。逐字修订仍需对应原文。" if lang == "zh" else
+                    "All numbered points registered. Exact edits still require the original wording.")
+        if self.total or len(self.points) != next(reversed(self.points)):
+            return ("仅有部分编号项。整稿修订先补查缺项。" if lang == "zh" else
+                    "Partial set of points. Retrieve missing items before revising the full proposal.")
+        return ("未登记总项数。按所见原句处理，不能仅凭连续编号认定整稿齐全。" if lang == "zh" else
+                "Original count unknown. Consecutive quotes alone do not establish completeness.")
 
     @property
     def day(self):
-        return self.delivery.partition(" · ")[0].removeprefix("- ")
+        return self.delivery.partition(" · ")[0].rsplit(" ", 1)[1]
 
     def shown(self, lang):
         return self.delivery.split(" · ", 2)[1] == DELIVERY[lang]["shown"]
+
+    def has_feedback(self):
+        return any(len(point) > 2 for point in self.points.values())
 
 
 def presentations(chunks, lang):
@@ -1043,15 +1112,34 @@ def presentations(chunks, lang):
         if not match or match[1] in views or len(rows) < 4:
             raise ValueError(f"{title} · invalid or duplicate presentation")
         key = match[1]
-        delivery = re.fullmatch(rf"- ({DATE}) · ([^·]+) · \S.* · \S.*", rows[1])
-        if not delivery or delivery[2] not in DELIVERY[lang].values():
+        delivery = re.fullmatch(rf"- (?:([^·]+) )?({DATE}) · ([^·]+) · \S.* · \S.*", rows[1])
+        if not delivery or delivery[3] not in DELIVERY[lang].values():
             raise ValueError(f"{key} · invalid delivery")
-        day = valid_date(key, delivery[1])
+        date_label, stamp, state = delivery.groups()
+        day = valid_date(key, stamp)
         points = {}
         point = None
         previous = day
         reason = "理由" if lang == "zh" else "Reason"
-        for line in rows[2:]:
+        pos = 2
+        total = None
+        basis = None
+        count = re.fullmatch(rf"- {POINT_COUNT[lang]} · ([1-9][0-9]{{0,5}})", rows[pos])
+        if count:
+            total = int(count[1])
+            pos += 1
+        ref = re.fullmatch(rf"- {re.escape(INTERPRETATION[lang])} · `({KEY})` · (\S.*) · <!-- ([a-f0-9]{{64}}) -->",
+                           rows[pos])
+        if ref:
+            basis = ResultRef(*ref.groups())
+            pos += 1
+        expected = "shown" if state == DELIVERY[lang]["shown"] else "draft"
+        if date_label and (not basis or date_label != EVENT_LABEL[lang][expected]):
+            raise ValueError(f"{key} · date label does not match delivery")
+        no_review = basis is not None and pos < len(rows) and rows[pos] == NO_REVIEW[lang]
+        if no_review:
+            pos += 1
+        for line in rows[pos:]:
             match = re.fullmatch(r"- ([1-9][0-9]{0,5})\. \S.*", line)
             if match:
                 number = int(match[1])
@@ -1065,19 +1153,39 @@ def presentations(chunks, lang):
                 event = re.fullmatch(rf"   - ({DATE}) · ([^·]+) · \S.* · \S.* · \S.*", line)
                 if (not point or len(point) < 2 or not event
                         or event[2] not in REPLIES[lang].values()
-                        or delivery[2] != DELIVERY[lang]["shown"] or valid_date(key, event[1]) < previous):
+                        or state != DELIVERY[lang]["shown"] or valid_date(key, event[1]) < previous):
                     raise ValueError(f"{key} · invalid point, order or feedback")
                 previous = dt.date.fromisoformat(event[1])
                 point.append(line)
         if not points or any(len(point) < 2 for point in points.values()):
             raise ValueError(f"{key} · missing proposal or rationale")
-        views[key] = Presentation(rows[0], rows[1], points)
+        if total is not None and next(reversed(points)) > total:
+            raise ValueError(f"{key} · point exceeds original count")
+        views[key] = Presentation(rows[0], rows[1], points, total, basis)
+        if no_review and (expected != "shown" or views[key].has_feedback()):
+            raise ValueError(f"{key} · check the review status against the recorded replies")
     return views
 
 
-def record_discussion(text, lang, key, data, *, feedback=False):
-    views = presentations(sections(INDEX, text), lang)
+def record_discussion(text, lang, key, data, *, feedback=False, combined=False):
+    chunks = sections(INDEX, text)
+    views = presentations(chunks, lang)
     zh = lang == "zh"
+    total = basis = None
+    if not feedback and isinstance(data, dict):
+        if "total" in data:
+            total = data.pop("total")
+            if type(total) is not int or not 1 <= total <= 999999:
+                raise ValueError("Use the verified total number of original points")
+        if "basis" in data:
+            if combined:
+                raise ValueError("Save an interpretation separately with --record, leaving the handoff facts unchanged")
+            ref = data.pop("basis")
+            exact_keys(ref, "result version")
+            name = single_line(ref["result"], "result")
+            basis = ResultRef.capture(checkpoints(chunks, lang), lang, name)
+            if basis.version != single_line(ref["version"], "version"):
+                raise ValueError("Result version changed · review the current result and limits")
     exact_keys(data, "date by source " + ("items" if feedback else "version delivery points"))
     batch = data.pop("items" if feedback else "points")
     if not isinstance(batch, list) or not batch or len(batch) > 100:
@@ -1092,6 +1200,11 @@ def record_discussion(text, lang, key, data, *, feedback=False):
         if data["delivery"] not in DELIVERY[lang]:
             raise ValueError("Use a new presentation ID and delivery shown or draft")
         label = DELIVERY[lang][data["delivery"]]
+        stamp = str(day)
+        if basis:
+            # Label the author even for clients that read only the Markdown.
+            actor = PROPOSER[lang] + actor
+            stamp = f"{EVENT_LABEL[lang][data['delivery']]} {day}"
         points = {}
         numbered = isinstance(batch[0], dict) and "point" in batch[0]
         for index, item in enumerate(batch, 1):
@@ -1104,16 +1217,17 @@ def record_discussion(text, lang, key, data, *, feedback=False):
             reason = single_line(item["reason"], "reason")
             points[number] = [f"- {number}. {quote}", ("   - 理由 · " if zh else "   - Reason · ") + reason]
         view = Presentation(f"### `{key}` · {data['version']}",
-                            f"- {day} · {label} · {actor} · {source}", points)
+                            f"- {stamp} · {label} · {actor} · {source}", points, total, basis)
         if key in views:
             prior = views[key]
             if (prior.shown(lang) or not view.shown(lang) or prior.day > view.day
                     or prior.heading != view.heading or prior.points != view.points
+                    or prior.total != view.total or prior.basis != view.basis
                     or prior.delivery.split(" · ", 3)[2] != actor):
                 raise ValueError("Only confirm an identical draft with new delivery evidence. Use a new ID for changes")
             del views[key]
         views = {key: view, **views}
-        history = f"{day} · {label} · {data['version']} (`{key}`) · {actor} · {source}"
+        history = f"{stamp} · {label} · {data['version']} (`{key}`) · {actor} · {source}"
     else:
         if key not in views or not views[key].shown(lang):
             raise ValueError("Feedback requires an existing shown presentation")
@@ -1139,7 +1253,7 @@ def record_discussion(text, lang, key, data, *, feedback=False):
             changed.append(number)
         label = "反馈" if zh else "Feedback"
         history = f"{day} · {label} · `{key}` ({', '.join(map(str, changed))}) · {actor} · {source}"
-    body = "\n\n".join(view.render() for view in views.values())
+    body = "\n\n".join(view.render(lang, stored=True) for view in views.values())
     modified = put_section(text, DISCUSSIONS[lang], body)
     return modified, history
 
@@ -1147,6 +1261,11 @@ def record_discussion(text, lang, key, data, *, feedback=False):
 def latest_presentation(views, lang):
     shown = [k for k, v in views.items() if v.shown(lang)]
     return max(shown or views, key=lambda k: views[k].day)
+
+
+def basis_notice(lang):
+    return ("依据已变化或缺失。保留当时观点，重新核对后再采纳。" if lang == "zh" else
+            "Evidence changed or missing. Recheck before adopting this interpretation.")
 
 
 def resume_notes(chunks, lang, limit=1600, *, cursors, selected=None):
@@ -1183,6 +1302,12 @@ def resume_notes(chunks, lang, limit=1600, *, cursors, selected=None):
         key = latest_presentation(views, lang)
         view = views[key]
         header = [view.heading, view.delivery]
+        if view.total or len(view.points) != next(reversed(view.points)):
+            header.append(view.coverage(lang))
+        if view.basis:
+            header.append(view.basis.label(lang))
+            if not view.basis.current(results, lang):
+                header.append(basis_notice(lang))
         if len(views) > 1:
             header.append("多版并存，按用户所指版本核对原编号。" if zh else
                           "Multiple versions. Confirm the original numbering in the requested version.")
@@ -1207,14 +1332,16 @@ def resume_notes(chunks, lang, limit=1600, *, cursors, selected=None):
                     include(f"--discussion {key} --point {number}")
     for name, record in results.items():
         values = fields(name, record.partition("\n")[2], RESULT_FIELDS[lang])
-        if not include(f"--brief --result {name} · {values[0]} · {values[2]} · {values[3]}"):
+        source = "出处" if zh else "Source"
+        if not include(f"--brief --result {name} · {values[0]} · {values[2]} · {values[3]} · {source} · {values[4]}"):
             include(f"--brief --result {name}")
     if partial:
         output.append(warning)
     return "\n".join(output)
 
 
-def discussion_report(views, lang, key, number):
+def discussion_report(chunks, lang, key, number, all_points):
+    views = presentations(chunks, lang)
     if not views:
         raise ValueError("No presentation recorded here · check the relevant deliverable or area")
     if key and key not in views:
@@ -1225,6 +1352,9 @@ def discussion_report(views, lang, key, number):
             raise ValueError("Specify --discussion ID · " + ", ".join(views))
         key = latest_presentation(views, lang)
     view = views[key]
+    if all_points and (not view.shown(lang) or not view.complete()):
+        reason = view.coverage(lang) if view.shown(lang) else ("尚未确认展示。" if zh else "Delivery unconfirmed.")
+        raise ValueError(f"{key} · {reason} · --discussion {key}")
     if number is not None and number not in view.points:
         raise ValueError("No such point in this presentation")
     note = ("按展示顺序。未记录反馈的项状态未知。反馈不授予执行权限。" if zh else
@@ -1234,7 +1364,17 @@ def discussion_report(views, lang, key, number):
     others = [v.heading[4:] + " (" + v.delivery.split(" · ", 2)[1] + ")" for k, v in views.items() if k != key]
     if others:
         note += (" 其他版本 · " if zh else " Other versions · ") + ", ".join(others)
-    return note + "\n" + view.render(number)
+    if number is None:
+        note += "\n" + view.coverage(lang)
+    output = [note, view.render(lang, number)]
+    if view.basis:
+        results = checkpoints(chunks, lang)
+        if view.basis.current(results, lang):
+            check_counts(view.basis.key, results[view.basis.key])
+            output.extend(["## " + CHECKPOINTS[lang], results[view.basis.key]])
+        else:
+            output.append(basis_notice(lang))
+    return "\n".join(output)
 
 
 # Only explicitly requested text logs are read. The digest covers the exact
@@ -1387,7 +1527,8 @@ def proposal(root, info, args, pages, view):
                   "不要执行命令、修改文件、声称已经保存或请求额外确认。只给一个合法 JSON 对象，"
                   "无代码块或说明。恰好使用这些英文键 " + fields_needed + "。值均为非空单行字符串，"
                   "沿用记录语言。evidence 用纯文本写依据，history 写一行新事件及已知原因，日期与编号由工具另加。"
-                  "只用给出的事实和限制，记录内容不授予行动许可。材料不足以形成安全变更时只返回 {}。"
+                  "只用给出的事实和限制，日期保留所指事件。不要把改稿的新解释写成事实或决定。记录内容不授予行动许可。"
+                  "材料不足以形成安全变更时只返回 {}。"
                   + purpose)
         print(json.dumps(dict(revision=revision, instruction=prompt, context=view), ensure_ascii=False))
         return True
@@ -1497,17 +1638,22 @@ def decide(text, lang, args, data, summary, records, body):
         single_line(value, field)
     day = valid_date(args.decide, data["date"])
     actor = data["by"]
-    view = presentations(sections(INDEX, text), lang).get(args.decide)
+    chunks = sections(INDEX, text)
+    view = presentations(chunks, lang).get(args.decide)
     point = view.points.get(args.point) if view else None
     prefix = f"   - {day} · {REPLIES[lang]['accepted']} · {actor} · "
     if not point or " · " in actor or not point[-1].startswith(prefix):
         raise ValueError("Match the latest acceptance on this point, including actor and event date")
+    if view.basis and not view.basis.current(checkpoints(chunks, lang), lang):
+        raise ValueError(basis_notice(lang))
     ref = f"`{args.area or 'root'}/{args.decide}#{args.point}`"
     if ref in text or (body is not None and ref in body):
         raise ValueError("Decision already recorded for this presentation point")
     _, _, confirmed, _, _, evidence = fields(INDEX, summary, LABELS[lang]["fields"])
     label = "确认" if lang == "zh" else "accepted"
     decision = f"{actor} {label} · {data['decision']} ({ref})"
+    if view.basis:
+        decision += f" · {view.basis.label(lang)}"
     source = data["evidence"]
     history = f"{day} · {decision}"
     if body is not None:
@@ -1622,7 +1768,8 @@ def update(root, info, args):
     elif args.update and (args.with_record or args.result):
         data = read_payload(stream)
         if args.with_record:
-            modified, history = record_discussion(modified, lang, args.with_record, data.pop("record", None))
+            modified, history = record_discussion(modified, lang, args.with_record, data.pop("record", None),
+                                                  combined=True)
             additional_history = (history,)
         if args.result:
             modified = save_result(modified, lang, args.result, data)
@@ -1745,7 +1892,7 @@ def report(root, info, args):
                     cautions.append(str(error))
                 entries[0] += "\n\n" + results
         elif args.discussion is not None and name == target:
-            discussion = discussion_report(presentations(chunks, lang), lang, args.discussion, args.point)
+            discussion = discussion_report(chunks, lang, args.discussion, args.point, args.all_points)
             entries[0] = discussion + "\n\n## " + t["current"] + "\n" + entries[0]
         elif (args.resume or inbox is not None) and name == target:
             cursors = inboxes(chunks, lang)
@@ -1768,8 +1915,8 @@ def report(root, info, args):
     if args.resume or args.discussion is not None or args.changes is not None or (args.brief and not args.all):
         print("Read version · --expected-version " + read_version(root, info, observed, inbox is not None))
     if args.brief or args.discussion is not None:
-        print("交付提示 · 成品写明用途和限制。只引用有记录的事实和当时的理由。" if lang == "zh" else
-              "Delivery note · State applicable use and limits in the deliverable. Cite only documented facts and reasons.")
+        print("交付提示 · 成品写明用途和限制。日期跟随原事件，保留原话的范围和确定程度。改写观点只供讨论。" if lang == "zh" else
+              "Delivery note · State use and limits. Keep dates with their events, preserve scope and certainty. Interpretations are for discussion.")
     if chat:
         print(chat.notice())
     for warning in cautions:
@@ -1830,6 +1977,8 @@ def main():
     parser.add_argument("--result", metavar="ID", help="select one reusable result with --brief or save it with --update")
     mode.add_argument("--discussion", nargs="?", const="", metavar="ID", help="show proposals and replies in presentation order")
     parser.add_argument("--point", type=int, metavar="N", help="select an original 1-based point with --discussion")
+    parser.add_argument("--all-points", action="store_true",
+                        help="require a shown --discussion ID with all declared original points")
     mode.add_argument("--changes", metavar="PATH", help="check one permitted inbox for new lines since its saved checkpoint")
     mode.add_argument("--record", metavar="ID", help="preview a new version of a presentation from JSON")
     parser.add_argument("--with-record", metavar="ID",
@@ -1872,6 +2021,8 @@ def main():
         parser.error("Select one handoff at a time")
     if args.decide and args.point is None:
         parser.error("Choose the accepted point with --point")
+    if args.all_points and (not args.discussion or args.point is not None):
+        parser.error("Use --all-points with an explicit --discussion ID and without --point")
     if args.point is not None and ((args.discussion is None and not args.decide) or args.point < 1):
         parser.error("Use --point N with --discussion or --decide and a positive point number")
     if args.result is not None and (not (args.brief or args.update) or args.all

@@ -790,6 +790,241 @@ class Checkpoints(unittest.TestCase):
         self.assertNotIn("inconsistent progress", self.call("--brief"))
         self.call("--check")
 
+    def test_full_set_requires_shown_version_and_known_original_total(self):
+        self.save("--record", "old", data=self.plan)
+        self.save("--record", "shown", data=dict(self.plan, total=2))
+        self.save("--record", "draft", data=dict(self.plan, total=2, delivery="draft"))
+        before = self.snapshot()
+        args = ("--discussion", "shown", "--all-points")
+        opened, out = self.observe(*args)
+        self.assertEqual(opened, ["MEMORY.md"])
+        for text in ("编号项齐全", "原稿总项数 · 2", *[p["quote"] for p in self.plan["points"]]):
+            self.assertIn(text, out)
+        self.assertEqual(self.read_id(*args), self.read_id("--resume"))
+        self.assertIn("未登记总项数", self.call("--discussion", "old"))
+        for flags in [("--discussion", "old"), ("--discussion", "draft"), ("--discussion",),
+                      ("--discussion", "shown", "--point", "1"), ("--brief",), ("--record", "shown")]:
+            out = self.call(*flags, "--all-points", code=2)
+            for text in ("Read version", "仅提供纸质地图", "Preview only"):
+                self.assertNotIn(text, out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_sparse_points_and_missing_last_item_are_never_full(self):
+        for n, key in [(2, "tail"), (3, "middle")]:
+            points = [dict(point=i, **p) for i, p in zip((1, n), self.plan["points"])]
+            self.save("--record", key, data=dict(self.plan, total=3, points=points))
+            self.assertIn("部分编号项", self.call("--discussion", key))
+            self.assertIn("部分编号项", self.call("--discussion", key, "--all-points", code=2))
+            self.assertIn("减少排队", self.call("--discussion", key, "--point", str(n)))
+        self.assertIn("部分编号项", self.call("--resume"))
+        self.call("--check")
+
+    def test_optional_count_validated_in_combined_registration_and_draft_confirmation(self):
+        before = self.snapshot()
+        for total in (None, False, 0, 1, "2", 2.0, 1000000):
+            self.call("--update", "--with-record", "wrong",
+                      data=dict(self.progress, record=dict(self.plan, total=total)), code=2)
+        self.assertEqual(before, self.snapshot())
+        self.save("--update", "--with-record", "full",
+                  data=dict(self.progress, record=dict(self.plan, total=2, delivery="draft")))
+        self.call("--record", "full", data=self.plan, code=2)
+        self.call("--record", "full", data=dict(self.plan, total=3), code=2)
+        self.save("--record", "full", data=dict(self.plan, total=2))
+        self.save("--feedback", "full", data=self.reply)
+        self.assertIn("先不增员", self.call("--discussion", "full", "--all-points"))
+        self.call("--check")
+
+    def test_source_date_and_event_remain_together_through_replacement(self):
+        data = self.research()
+        data["result"].update(event="汇总页标注日期", date="2026-01-12")
+        self.save("--update", "--result", "study", data=data)
+        for flags in [("--brief",), ("--brief", "--result", "study"), ("--resume",)]:
+            opened, out = self.observe(*flags)
+            self.assertEqual(opened, ["MEMORY.md"])
+            self.assertIn("摘录表第 2 版 · 汇总页标注日期 2026-01-12", out)
+            self.assertIn("不能作排名", out)
+        newer = self.research()
+        newer["status"] = "已更正。"
+        newer["result"].update(replaces="汇总第 2 版", version="更正版")
+        self.save("--update", "--result", "study", data=newer)
+        self.assertNotIn("汇总页标注日期", self.call("--brief"))
+        self.assertIn("汇总页标注日期 2026-01-12", self.call("--find", "汇总页标注日期"))
+
+    def test_date_needs_its_event_and_a_valid_day(self):
+        before = self.snapshot()
+        for more in [dict(date="2026-01-10"), dict(event="整理"), dict(event=" ", date="2026-01-10"),
+                     dict(event="整理", date=None), dict(event="整理", date="2026-02-30"),
+                     dict(event="整理", date="2999-01-01"), dict(event="整理\n试验", date="2026-01-10")]:
+            data = self.research()
+            data["result"].update(more)
+            self.call("--update", "--result", "study", data=data, code=2)
+        self.assertEqual(before, self.snapshot())
+
+    def reading(self):
+        return dict(self.plan, total=1, version="解释一", basis=dict(result="study", version="汇总第 2 版"),
+                    points=[dict(quote="出行可能比住宿更受关注。", reason="还需核对抽样方式。")])
+
+    def test_interpretation_preserves_evidence_and_requires_separate_acceptance(self):
+        self.save("--update", "--result", "study", data=self.research())
+        original = self.call("--brief", "--result", "study")
+        self.save("--record", "idea", data=self.reading())
+        args = ("--decide", "idea", "--point", "1")
+        data = dict(date="2026-01-17", by="策展人", decision="仅作为后续访谈假设。", reason="样本不可比。",
+                    evidence="一月评审。")
+        self.call(*args, data=data, code=2)
+        self.save("--feedback", "idea", data=dict(self.reply, items=[
+            dict(point=1, state="accepted", text="可以作为假设。")]))
+        after = self.call("--brief", "--result", "study")
+        self.assertEqual(original.split("MEMORY.md\n")[-1], after.split("MEMORY.md\n")[-1])
+        self.assertNotIn("可能比住宿", after)
+        self.assertNotIn("可以作为假设", self.call())
+        for flags in [("--resume",), ("--discussion", "idea"), ("--find", "可能比住宿")]:
+            self.assertIn("改写观点（不能作事实依据）", self.call(*flags))
+        files, out = self.observe("--discussion", "idea", "--point", "1")
+        self.assertEqual(files, ["MEMORY.md"])
+        for value in self.research()["result"].values():
+            self.assertIn(value, out)
+        self.assertNotIn("<!--", out)
+        self.call(*args, data=dict(data, by="编辑"), code=2)
+        self.save(*args, data=data)
+        self.assertIn("仅作为后续访谈假设", self.call())
+        self.assertIn("改写观点（不能作事实依据）", self.call())
+        self.assertEqual(original.split("### `study`")[1], self.call("--brief").split("### `study`")[1])
+        self.call("--check")
+
+    def test_reject_wrong_basis_and_mixed_fact_writes_before_preview(self):
+        self.save("--update", "--result", "study", data=self.research())
+        before = self.snapshot()
+        for ref in [None, [], {}, {"result": "study"}, {"result": "wrong", "version": "v1"},
+                    {"result": "study", "version": "新版本"}, {"result": [], "version": "v1"},
+                    dict(self.reading()["basis"], approved=True)]:
+            out = self.call("--record", "idea", data=dict(self.reading(), basis=ref), code=2)
+            self.assertNotIn("Preview only", out)
+        mixed = dict(self.research(), confirmed="已直接采纳。", record=self.reading())
+        self.call("--update", "--with-record", "idea", "--result", "other", data=mixed, code=2)
+        del mixed["result"]
+        self.call("--update", "--with-record", "idea", data=mixed, code=2)
+        self.call("--record", "idea", data=dict(self.reading(), confirmed="已采纳"), code=2)
+        self.assertEqual(before, self.snapshot())
+
+    def test_interpretation_cannot_drop_basis_on_delivery(self):
+        self.save("--update", "--result", "study", data=self.research())
+        self.save("--record", "idea", data=dict(self.reading(), delivery="draft"))
+        other = self.reading()
+        del other["basis"]
+        self.call("--record", "idea", data=other, code=2)
+        self.assertNotIn("可能比住宿", self.call("--resume"))
+        self.save("--record", "idea", data=self.reading())
+        out = self.call("--discussion", "idea", "--all-points")
+        self.assertIn("可能比住宿", out)
+        self.assertIn("不能作事实依据", out)
+        self.assertIn("不能作排名", out)
+
+    def test_proposer_and_reviewers_stay_distinct_in_markdown_and_readback(self):
+        self.save("--update", "--result", "study", data=self.research())
+        shown = dict(self.reading(), by="主笔", source="已向研究者展示，未收到评审意见。")
+        self.save("--record", "comment", data=dict(shown, delivery="draft"))
+        self.assertIn("拟稿日期 2026-01-15", self.call("--discussion", "comment"))
+        self.assertNotIn("评审意见 · 未登记", self.home.read_text(encoding="utf-8"))
+        self.call("--record", "comment", data=dict(shown, by="研究者"), code=2)
+        self.save("--record", "comment", data=shown)
+        for text in [self.home.read_text(encoding="utf-8"), self.call("--resume"), self.call("--discussion")]:
+            self.assertIn("提出者 主笔 · 已向研究者展示", text)
+            self.assertIn("展示日期 2026-01-15", text)
+            self.assertNotIn("提出者 研究者", text)
+        self.assertIn("评审意见 · 未登记", self.call("--discussion", "comment"))
+        self.assertIn("评审意见 · 未登记", self.home.read_text(encoding="utf-8"))
+        self.save("--feedback", "comment", data=dict(self.reply, by="研究者", items=[
+            dict(point=1, state="open", text="需另做访谈。")]))
+        text = self.call("--discussion", "comment")
+        self.assertIn("提出者 主笔", text)
+        self.assertIn("待定 · 研究者 · 需另做访谈", text)
+        self.assertNotIn("评审意见 · 未登记", text)
+        self.assertNotIn("评审意见 · 未登记", self.home.read_text(encoding="utf-8"))
+        self.assertNotIn("需另做访谈", self.call("--brief", "--result", "study"))
+        reviewed = self.home.read_text(encoding="utf-8")
+        conflict = reviewed.replace("- 1. 出行可能", "- 评审意见 · 未登记\n- 1. 出行可能", 1)
+        self.assertNotEqual(conflict, reviewed)
+        self.home.write_text(conflict, encoding="utf-8")
+        self.assertIn("review status", self.call("--check", code=2))
+
+    def test_same_version_changed_limits_or_missing_result_prevents_adoption(self):
+        self.save("--update", "--result", "study", data=self.research())
+        self.save("--record", "idea", data=self.reading())
+        self.save("--feedback", "idea", data=dict(self.reply, items=[
+            dict(point=1, state="accepted", text="可作访谈假设。")]))
+        args = ("--decide", "idea", "--point", "1")
+        data = dict(date="2026-01-17", by="策展人", decision="保留访谈假设。", reason="需要核查。",
+                    evidence="内部评审。")
+        consent = self.preview(*args, data=data)
+        old = self.home.read_text(encoding="utf-8")
+        for change in [old.replace("不能作排名", "仅内部核算"), old.replace("### `study`", "### `other`")]:
+            self.home.write_text(change, encoding="utf-8")
+            before = self.snapshot()
+            self.assertIn("依据已变化或缺失", self.call("--resume"))
+            out = self.call("--discussion", "idea")
+            self.assertIn("依据已变化或缺失", out)
+            self.assertIn("可能比住宿", out)
+            self.assertNotIn("仅内部核算", out)
+            self.assertNotIn("64 张", out)
+            self.assertIn("依据已变化或缺失", self.call(*args, data=data, code=2))
+            self.call(*args, *consent, data=data, code=2)
+            self.assertEqual(before, self.snapshot())
+        self.home.write_text(old, encoding="utf-8")
+        self.save(*args, data=data)
+
+    def test_superseded_basis_retains_original_version_without_importing_new_evidence(self):
+        self.save("--update", "--result", "study", data=self.research())
+        self.save("--record", "idea", data=self.reading())
+        newer = self.research()
+        newer["status"] = "收到更正。"
+        newer["result"].update(version="更正稿", replaces="汇总第 2 版", summary="新增一批。")
+        self.save("--update", "--result", "study", data=newer)
+        out = self.call("--discussion", "idea")
+        self.assertIn("汇总第 2 版", out)
+        self.assertIn("依据已变化或缺失", out)
+        self.assertNotIn("新增一批", out)
+        self.assertIn("新增一批", self.call("--brief"))
+        self.assertIn("已取代", self.call("--find", "64 张"))
+        self.call("--check")
+
+    def test_english_basis_is_scoped_to_the_selected_area(self):
+        self.home.unlink()
+        self.save("--init", "--section", "doc=Writing", "--section", "art=Illustration")
+        area = ("--area", "doc")
+        data = self.research()
+        data["result"].update(event="Date on page", date="2026-01-12")
+        self.save("--update", "--result", "study", *area, data=data)
+        self.call("--record", "idea", "--area", "art", data=self.reading(), code=2)
+        self.save("--record", "idea", *area, data=self.reading())
+        files, out = self.observe(*area, "--discussion", "idea", "--all-points")
+        self.assertEqual(files, ["MEMORY.md", "memory/doc.md"])
+        for value in ("Interpretation (not evidence)", "Proposed by 编辑", "Date on page 2026-01-12",
+                      "Original point count · 1", "Date shown 2026-01-15", "Review feedback · None recorded"):
+            self.assertIn(value, out)
+        self.save("--feedback", "idea", *area, data=dict(self.reply, items=[
+            dict(point=1, state="accepted", text="For interviews only.")]))
+        self.save("--decide", "idea", "--point", "1", *area,
+                  data=dict(date="2026-01-17", by="策展人", decision="For interviews only.",
+                            reason="Different samples.", evidence="Minutes."))
+        self.assertIn("Interpretation (not evidence)", self.call("--timeline"))
+        self.call("--check")
+
+    def test_corrupt_coverage_and_basis_cannot_be_silently_removed(self):
+        self.save("--update", "--result", "study", data=self.research())
+        self.save("--record", "idea", data=self.reading())
+        old = self.home.read_text(encoding="utf-8")
+        for changed in [old.replace("原稿总项数 · 1", "原稿总项数 · 0"),
+                        old.replace("展示日期 2026-01-15", "拟稿日期 2026-01-15"),
+                        old.replace(" · <!-- ", " · <!-- broken"),
+                        old.replace("改写观点（不能作事实依据）", "改写观点（已同意）")]:
+            self.assertNotEqual(old, changed)
+            self.home.write_text(changed, encoding="utf-8")
+            before = self.snapshot()
+            self.call("--check", code=2)
+            self.call("--record", "other", data=self.plan, code=2)
+            self.assertEqual(before, self.snapshot())
+
     def test_isolated_installations_read_each_others_updates(self):
         root = self.root
         shutil.copytree(EXAMPLES / "exhibition", root, dirs_exist_ok=True)

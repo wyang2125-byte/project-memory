@@ -50,6 +50,7 @@ Only reference IDs that exist. Run `--timeline` for chronological review and `--
 | `--brief` | Selected summaries plus available results from the same pages. Opens no source documents |
 | `--brief --result ID` | Summary and one current result including its use, limitations and recheck conditions |
 | `--discussion [ID]` | A presentation and replies in original order. Add `--point N` for one original number |
+| `--discussion ID --all-points` | Only return a shown version with all numbered points from 1 to the recorded total. This does not verify the full wording of a document |
 | `--record ID` | Preview a draft or a shown version with ordered proposals and their original reasons |
 | `--feedback ID` | Preview dated feedback on selected points of a shown version. Does not change permissions |
 | `--decide ID --point N` | Separately record an explicit decision tied to one acceptance, matching the actor and event date |
@@ -82,6 +83,14 @@ Keep the complete read version from the first relevant read. A `p` version from 
 With `--expected-version ID`, a mismatch stops the edit before a preview is issued. Review the changed material and revise the proposed update. Omitting this optional parameter skips the initial check. The preview still has its own required ID for `--apply --expect ID`. This second check covers the proposed changes and their dependencies, including a decision log when used. Retain the read version if supplied at preview. Neither ID establishes permission or verifies the meaning of a change. Initial setup and the separate `--request` / `--proposal` workflow do not accept read versions.
 
 Optional sections use the headings `Proposals and feedback`, `Reusable results` and `Inbox checkpoints` (方案与反馈、可复用成果、收件记录位置), each followed by ` · Project Memory`. The writer inserts them before history only when requested. Keep IDs unique within their section. Point numbers follow the version the user saw, including any gaps. Reusing a draft ID for a confirmed delivery requires the same heading, author, quotes, reasons and order. Use a new ID for a revised version. Source paths in inbox checkpoints are relative to the project root. Only an explicit source selection opens a log. See [input examples](usage.md) for the fields and limits.
+
+### Original coverage and interpretation
+
+When known from the original, an optional positive integer `total` on a presentation records its original point count. Never infer it from a selection. Missing counts are valid for older records. Even with a count, use the actual source for exact textual edits.
+
+A standalone `--record` can include `basis` with the exact `result` key and `version` of an existing result on the selected page. It stores an interpretation, leaving the evidence and decisions intact. The reference includes a digest of the complete saved result, including its limits. If the result changes or disappears, review the evidence again before using a new proposal. The old discussion remains readable, but `--decide` rejects the stale reference. Confirming an unchanged draft preserves the original count and reference. The optional count and interpretation rows follow the delivery line in that order. Use dev.9 or newer for managed sections containing these rows. Existing files need no migration.
+
+The interpretation's `by` field names the proposer. Record any known audience in `source`. The date label describes drafting or showing, without dating the underlying idea. A shown interpretation without replies carries a “None recorded” line. The first actual reply replaces that line with feedback under the relevant point. An optional `date` and `event` pair on a result keeps a documented date attached to its meaning in the existing source line. Use the recorded label. A date on a source alone establishes no completion or collection date.
 
 ## Comparing evidence
 
