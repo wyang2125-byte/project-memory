@@ -17,7 +17,7 @@ import sys
 import tempfile
 from urllib.parse import unquote
 
-VERSION = "0.4.0-dev.5"
+VERSION = "0.4.0-dev.7"
 INDEX = "MEMORY.md"
 KEY = r"[a-z0-9][a-z0-9_-]{0,47}"
 ENTRY_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
@@ -39,7 +39,8 @@ LABELS = {
                    "Goal, owner and baseline.", "Record the first verified checkpoint.",
                    "Initial setup only."],
         "footer": "Notes for the next AI assistant",
-        "portable": ("Use the current handoff and results within their stated scope. For drafting, check only "
+        "portable": ("Follow the current request first. Match feedback to the version and order shown to the user. "
+                     "Keep pending proposals separate from decisions. Use results within their stated scope. Check only "
                      "important gaps, conflicts or stale claims. For an independent audit, compare the requested "
                      "sources. Keep versions, decisions, reasons and limits on permission. Preserve this note "
                      "and prepend dated history when an update is authorized."),
@@ -73,7 +74,8 @@ LABELS = {
         "values": ["尚未登记进展。", "已建立交接，任务范围待定。", "目标、主笔和起始版本。",
                    "记录第一个可核实的停点。", "仅完成初始化。"],
         "footer": "给未来 AI 助手的说明",
-        "portable": ("先读当前交接和相关成果。继续写作时只补查关键缺口、冲突和过期内容。"
+        "portable": ("先接住本轮请求。评论方案时按用户看到的版本、原句和顺序定位，区分待审观点与已确认决定。"
+                     "继续写作时沿用有效成果，只补查关键缺口、冲突和过期内容。"
                      "独立复核按指定范围对照原件。保留统计口径、版本、决定和当时理由。"
                      "建议与计划不能证明批准或完成。经授权更新时保留历史和本说明，最新记录放在历史顶部。"),
         "created": "建立交接，尚未据此派工。",
@@ -142,8 +144,11 @@ def read_bytes(root, name):
     return path.read_bytes()
 
 
-def read(root, name):
-    text = read_bytes(root, name).decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+def read(root, name, observed=None):
+    raw = read_bytes(root, name)
+    if observed is not None:
+        observed[name] = raw
+    text = raw.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     check_text(name, text)
     return text
 
@@ -805,14 +810,32 @@ def unique_pairs(pairs):
     return obj
 
 
-def read_update(stream, *, init=False, withdraw=False):
+def read_payload(stream):
     raw = stream.read(32769)
     if len(raw.encode("utf-8")) > 32768:
         raise ValueError("Update exceeds 32 KiB")
     try:
         data = json.loads(raw, object_pairs_hook=unique_pairs)
     except RecursionError:
-        raise ValueError("Expected one flat update object") from None
+        raise ValueError("Expected one update object") from None
+    if not isinstance(data, dict):
+        raise ValueError("Expected one update object")
+    return data
+
+
+def single_line(value, key):
+    if (not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1
+            or value != value.strip() or value in ("...", "…") or "\x00" in value):
+        raise ValueError(f"Expected one nonempty line for {key}")
+    check_text("update", value)
+    return value
+
+
+def read_update(stream, *, init=False, withdraw=False):
+    return update_fields(read_payload(stream), init=init, withdraw=withdraw)
+
+
+def update_fields(data, *, init=False, withdraw=False):
     allowed = set(KEYS[1:]) | {"history"}
     required = {"evidence", "history"}
     if init:
@@ -822,25 +845,21 @@ def read_update(stream, *, init=False, withdraw=False):
         extra = {"date", "decision", "reason"}
         allowed |= extra
         required |= extra | {"confirmed", "next"}
-    if (not isinstance(data, dict) or not required <= data.keys()
-            or data.keys() - allowed or not data.keys() & set(KEYS[1:5])):
+    if not required <= data.keys() or data.keys() - allowed or not data.keys() & set(KEYS[1:5]):
         if init:
             raise ValueError("Supply title, status, confirmed, open, next, evidence and history")
         if withdraw:
             raise ValueError("Supply date, decision, reason, confirmed, next, evidence and history")
         raise ValueError("Supply history, evidence and changed fields from status, confirmed, open, next")
     for key, value in data.items():
-        if (not isinstance(value, str) or not value.strip() or len(value.splitlines()) != 1
-                or value != value.strip() or value in ("...", "…") or "\x00" in value):
-            raise ValueError(f"Expected one nonempty line for {key}")
-        check_text("update", value)
+        single_line(value, key)
     return data
 
 
 DATED_ROW = re.compile(r"^((?:[-*+] )?(?:\*\*)?)(\d{4}-\d{2}-\d{2})((?:\*\*)?\s*[·：:]\s*)\S")
 
 
-def edit_summary(text, labels, data, day):
+def edit_summary(text, labels, data, day, *, history_only=False):
     """Only update unambiguous fields in a flat summary. Preserve all unrelated characters."""
     spans = list(page_sections(text))
 
@@ -891,7 +910,7 @@ def edit_summary(text, labels, data, day):
             if event_date > previous:
                 raise ValueError("Expected newest-first history · edit manually")
             previous = event_date
-    if not any(key in data and data[key] != positions[key][1][3] for key in KEYS[1:5]):
+    if not history_only and not any(key in data and data[key] != positions[key][1][3] for key in KEYS[1:5]):
         raise ValueError("No change to active fields · nothing written")
     for key, (i, row) in positions.items():
         if key in data or key == "updated":
@@ -901,11 +920,401 @@ def edit_summary(text, labels, data, day):
     return "\n".join(lines)
 
 
+# Optional Markdown sections. Proposals are immutable. Replies belong to a
+# particular point in a particular presentation, never to a mutable line number.
+DISCUSSIONS = {"zh": "方案与反馈 · Project Memory", "en": "Proposals and feedback · Project Memory"}
+INBOXES = {"zh": "收件记录位置 · Project Memory", "en": "Inbox checkpoints · Project Memory"}
+CHECKPOINTS = {"zh": "可复用成果 · Project Memory", "en": "Reusable results · Project Memory"}
+RESULT_FIELDS = {"zh": ["版本", "摘录", "可用于", "限制", "出处", "回查条件"],
+                 "en": ["Version", "Summary", "Use", "Limits", "Source", "Recheck"]}
+DELIVERY = {"zh": {"shown": "已展示", "draft": "拟交付"},
+            "en": {"shown": "shown", "draft": "draft"}}
+REPLIES = {"zh": {"open": "待定", "accepted": "认可", "rejected": "否决",
+                  "change": "要求调整", "withdrawn": "撤回"},
+           "en": {"open": "open", "accepted": "accepted", "rejected": "rejected",
+                  "change": "change requested", "withdrawn": "withdrawn"}}
+
+
+def put_section(text, title, body):
+    """Change one managed section, or insert it just before dated history."""
+    spans = list(page_sections(text))
+    targets = [(i, j) for key, i, j, _ in spans if key == title]
+    history = [i for key, i, _, _ in spans if key.casefold() in HISTORY]
+    if len(targets) > 1 or len(history) != 1:
+        raise ValueError("Ambiguous checkpoint or history heading")
+    start, stop = targets[0] if targets else (history[0], history[0])
+    lines = text.split("\n")
+    lines[start:stop] = ["## " + title, "", body, ""]
+    return "\n".join(lines)
+
+
+def exact_keys(obj, keys):
+    if not isinstance(obj, dict) or set(obj) != set(keys.split()):
+        raise ValueError("Expected exactly these fields · " + keys)
+
+
+def checkpoints(chunks, lang):
+    """Keep reusable claims together with the limits on reusing them."""
+    title = CHECKPOINTS[lang]
+    entries = {}
+    if title in chunks:
+        for raw in re.split(r"\n(?=### )", chunks[title]):
+            heading, _, body = raw.strip().partition("\n")
+            match = re.fullmatch(rf"### `({KEY})`", heading)
+            if not match or match[1] in entries:
+                raise ValueError(f"{title} · invalid or duplicate result")
+            fields(match[1], body, RESULT_FIELDS[lang])
+            entries[match[1]] = raw.strip()
+    return entries
+
+
+def save_result(text, lang, key, data):
+    result = data.pop("result", None)
+    update_fields(data)
+    title = CHECKPOINTS[lang]
+    entries = checkpoints(sections(INDEX, text), lang)
+    old = entries.pop(key, None)
+    names = "version summary use limits source recheck"
+    exact_keys(result, names + (" replaces" if old else ""))
+    if old:
+        version = fields(key, old.partition("\n")[2], RESULT_FIELDS[lang])[0]
+        if version != result["replaces"] or version == result["version"]:
+            raise ValueError("Verify the previous version and give the replacement a new version")
+        # Retain the exact prior values for --find, outside the active brief.
+        label = "已取代" if lang == "zh" else "Superseded"
+        data["history"] += f" ({label} · `{key}`) " + " | ".join(old.splitlines()[1:])
+    values = [single_line(result[field], field) for field in names.split()]
+    rows = [f"- {label} · {value}" for label, value in zip(RESULT_FIELDS[lang], values)]
+    entry = f"### `{key}`\n" + "\n".join(rows)
+    return put_section(text, title, "\n\n".join([entry, *entries.values()]))
+
+
+def result_brief(chunks, lang, key):
+    entries = checkpoints(chunks, lang)
+    if key:
+        if key not in entries:
+            raise ValueError("Unknown result · available keys · " + (", ".join(entries) or "none"))
+        return entries[key]
+    if not entries:
+        return brief(chunks)
+    parts = ["## " + CHECKPOINTS[lang]]
+    remaining = 1800
+    for record in entries.values():
+        if len(record) + 2 > remaining:
+            parts.append("Partial results · use --brief --result ID · " + ", ".join(entries))
+            break
+        parts.append(record)
+        remaining -= len(record) + 2
+    other = brief(chunks, remaining)
+    if other:
+        parts.append(other)
+    return "\n\n".join(parts)
+
+
+@dataclass
+class Presentation:
+    heading: str
+    delivery: str
+    points: dict
+
+    def render(self, number=None):
+        selected = self.points.values() if number is None else [self.points[number]]
+        return "\n".join([self.heading, self.delivery, *(line for point in selected for line in point)])
+
+    @property
+    def day(self):
+        return self.delivery.partition(" · ")[0].removeprefix("- ")
+
+    def shown(self, lang):
+        return self.delivery.split(" · ", 2)[1] == DELIVERY[lang]["shown"]
+
+
+def presentations(chunks, lang):
+    """Parse only our named section. Verify order before attaching a reply."""
+    title = DISCUSSIONS[lang]
+    if title not in chunks:
+        return {}
+    views = {}
+    for raw in re.split(r"\n(?=### )", chunks[title]):
+        rows = raw.strip().splitlines()
+        match = re.fullmatch(rf"### `({KEY})` · (\S.*)", rows[0]) if rows else None
+        if not match or match[1] in views or len(rows) < 4:
+            raise ValueError(f"{title} · invalid or duplicate presentation")
+        key = match[1]
+        delivery = re.fullmatch(rf"- ({DATE}) · ([^·]+) · \S.* · \S.*", rows[1])
+        if not delivery or delivery[2] not in DELIVERY[lang].values():
+            raise ValueError(f"{key} · invalid delivery")
+        day = valid_date(key, delivery[1])
+        points = {}
+        point = None
+        previous = day
+        reason = "理由" if lang == "zh" else "Reason"
+        for line in rows[2:]:
+            match = re.fullmatch(r"- ([1-9][0-9]{0,5})\. \S.*", line)
+            if match:
+                number = int(match[1])
+                if points and number <= next(reversed(points)):
+                    raise ValueError(f"{key} · duplicate or reordered proposal")
+                point = points[number] = [line]
+                previous = day
+            elif point and len(point) == 1 and re.fullmatch(rf"   - {reason} · \S.*", line):
+                point.append(line)
+            else:
+                event = re.fullmatch(rf"   - ({DATE}) · ([^·]+) · \S.* · \S.* · \S.*", line)
+                if (not point or len(point) < 2 or not event
+                        or event[2] not in REPLIES[lang].values()
+                        or delivery[2] != DELIVERY[lang]["shown"] or valid_date(key, event[1]) < previous):
+                    raise ValueError(f"{key} · invalid point, order or feedback")
+                previous = dt.date.fromisoformat(event[1])
+                point.append(line)
+        if not points or any(len(point) < 2 for point in points.values()):
+            raise ValueError(f"{key} · missing proposal or rationale")
+        views[key] = Presentation(rows[0], rows[1], points)
+    return views
+
+
+def record_discussion(text, lang, args, data):
+    key = args.record or args.feedback
+    views = presentations(sections(INDEX, text), lang)
+    zh = lang == "zh"
+    exact_keys(data, "date by source " + ("version delivery points" if args.record else "items"))
+    batch = data.pop("points" if args.record else "items")
+    if not isinstance(batch, list) or not batch or len(batch) > 100:
+        raise ValueError("Supply a list of 1 to 100 points or replies")
+    for field, value in data.items():
+        single_line(value, field)
+    day = valid_date(key, data["date"])
+    actor, source = data["by"], data["source"]
+    if " · " in actor:
+        raise ValueError("Use one name or role without the record separator")
+    if args.record:
+        if data["delivery"] not in DELIVERY[lang]:
+            raise ValueError("Use a new presentation ID and delivery shown or draft")
+        label = DELIVERY[lang][data["delivery"]]
+        points = {}
+        numbered = isinstance(batch[0], dict) and "point" in batch[0]
+        for index, item in enumerate(batch, 1):
+            exact_keys(item, "point quote reason" if numbered else "quote reason")
+            number = item.get("point", index)
+            if (type(number) is not int or not 1 <= number <= 999999
+                    or (points and number <= next(reversed(points)))):
+                raise ValueError("Keep the original, strictly increasing point numbers")
+            quote = single_line(item["quote"], "quote")
+            reason = single_line(item["reason"], "reason")
+            points[number] = [f"- {number}. {quote}", ("   - 理由 · " if zh else "   - Reason · ") + reason]
+        view = Presentation(f"### `{key}` · {data['version']}",
+                            f"- {day} · {label} · {actor} · {source}", points)
+        if key in views:
+            prior = views[key]
+            if (prior.shown(lang) or not view.shown(lang) or prior.day > view.day
+                    or prior.heading != view.heading or prior.points != view.points
+                    or prior.delivery.split(" · ", 3)[2] != actor):
+                raise ValueError("Only confirm an identical draft with new delivery evidence. Use a new ID for changes")
+            del views[key]
+        views = {key: view, **views}
+        history = f"{day} · {label} · {data['version']} (`{key}`) · {actor} · {source}"
+    else:
+        if key not in views or not views[key].shown(lang):
+            raise ValueError("Feedback requires an existing shown presentation")
+        view = views[key]
+        changed = []
+        for item in batch:
+            exact_keys(item, "point state text")
+            number = item["point"]
+            if type(number) is not int or number not in view.points or number in changed:
+                raise ValueError("Expected distinct point numbers in the selected presentation")
+            state = single_line(item["state"], "state")
+            if state not in REPLIES[lang]:
+                raise ValueError("Use a feedback state from " + ", ".join(REPLIES[lang]))
+            message = single_line(item["text"], "text")
+            point = view.points[number]
+            row = f"   - {day} · {REPLIES[lang][state]} · {actor} · {message} · {source}"
+            if row in point:
+                raise ValueError("Feedback already recorded")
+            # Keep an older arrival before newer evidence for the same point.
+            position = next((i for i, line in enumerate(point[2:], 2)
+                             if line.strip()[2:].partition(" · ")[0] > str(day)), len(point))
+            point.insert(position, row)
+            changed.append(number)
+        label = "反馈" if zh else "Feedback"
+        history = f"{day} · {label} · `{key}` ({', '.join(map(str, changed))}) · {actor} · {source}"
+    body = "\n\n".join(view.render() for view in views.values())
+    modified = put_section(text, DISCUSSIONS[lang], body)
+    return modified, {"history": history}
+
+
+def latest_presentation(views, lang):
+    shown = [k for k, v in views.items() if v.shown(lang)]
+    return max(shown or views, key=lambda k: views[k].day)
+
+
+def resume_notes(chunks, lang, limit=1600):
+    """Summarize stored activity only. Never resolve a decision or open a linked file."""
+    zh = lang == "zh"
+    warning = ("仅显示部分记录，按需查看对应方案、成果或收件位置。" if zh else
+               "Partial summary. Check the relevant presentation, result or inbox checkpoint.")
+    remaining = limit - len(warning)
+    output = []
+    partial = False
+
+    def include(note):
+        nonlocal remaining, partial
+        if len(note) + 1 > remaining:
+            partial = True
+            return False
+        output.append(note)
+        remaining -= len(note) + 1
+        return True
+
+    # Keep a long proposal from hiding the location of an unchecked reply.
+    for path, (n, _) in inboxes(chunks, lang).items():
+        label = "外部记录，尚未查新" if zh else "External log, updates not checked"
+        include(f"{label} · {path}#L{n} · --changes")
+    views = presentations(chunks, lang)
+    if views:
+        key = latest_presentation(views, lang)
+        view = views[key]
+        header = [view.heading, view.delivery]
+        if len(views) > 1:
+            header.append("多版并存，按用户所指版本核对原编号。" if zh else
+                          "Multiple versions. Confirm the original numbering in the requested version.")
+        if not view.shown(lang):
+            header.append("尚未确认展示。不能据此认定用户已经看过。" if zh else
+                          "Draft only. Delivery unconfirmed.")
+        else:
+            header.append("逐项最新反馈。历史认可不代表当前许可，执行前核对决定及撤回记录。" if zh else
+                          "Latest replies per point. Check decisions and withdrawals before acting.")
+        if not include("\n".join(header)):
+            include(f"--discussion {key}")
+        elif view.shown(lang):
+            for number, point in view.points.items():
+                if len(point) == 2:
+                    status = "未记录反馈" if zh else "No recorded reply"
+                else:
+                    status = point[-1].strip().removeprefix("- ")
+                    if len(point) > 3:
+                        status += (f"（另有历史，查 --discussion {key} --point {number}）" if zh else
+                                   f" (earlier replies: --discussion {key} --point {number})")
+                if not include(f"{point[0]}  [{status}]"):
+                    include(f"--discussion {key} --point {number}")
+    for name, record in checkpoints(chunks, lang).items():
+        values = fields(name, record.partition("\n")[2], RESULT_FIELDS[lang])
+        if not include(f"--brief --result {name} · {values[0]} · {values[2]} · {values[3]}"):
+            include(f"--brief --result {name}")
+    if partial:
+        output.append(warning)
+    return "\n".join(output)
+
+
+def discussion_report(views, lang, key, number):
+    if not views:
+        raise ValueError("No presentation recorded here · check the relevant deliverable or area")
+    if key and key not in views:
+        raise ValueError("Unknown presentation · choose " + ", ".join(views))
+    zh = lang == "zh"
+    if not key:
+        if number is not None and sum(v.shown(lang) for v in views.values()) != 1:
+            raise ValueError("Specify --discussion ID · " + ", ".join(views))
+        key = latest_presentation(views, lang)
+    view = views[key]
+    if number is not None and number not in view.points:
+        raise ValueError("No such point in this presentation")
+    note = ("按展示顺序。未记录反馈的项状态未知。反馈不授予执行权限。" if zh else
+            "In presentation order. Missing replies leave the status unknown. Feedback grants no execution rights.")
+    if not view.shown(lang):
+        note = "拟交付稿，未确认展示。" if zh else "Draft only. Delivery unconfirmed."
+    others = [v.heading[4:] + " (" + v.delivery.split(" · ", 2)[1] + ")" for k, v in views.items() if k != key]
+    if others:
+        note += (" 其他版本 · " if zh else " Other versions · ") + ", ".join(others)
+    return note + "\n" + view.render(number)
+
+
+# Only explicitly requested text logs are read. The digest covers the exact
+# normalized lines already reviewed, so a backfill cannot look like no change.
+def inboxes(chunks, lang):
+    title = INBOXES[lang]
+    cursors = {}
+    for row in chunks.get(title, "").splitlines():
+        match = re.fullmatch(r"- `([^`#]+\.(?:md|txt))` · L(0|[1-9][0-9]{0,7}) · <!-- ([a-f0-9]{64}) -->", row, re.I)
+        if not match or match[1] in cursors:
+            raise ValueError(f"{title} · invalid or duplicate inbox checkpoint")
+        cursors[match[1]] = (int(match[2]), match[3])
+    return cursors
+
+
+def prefix_hash(lines, count):
+    return hashlib.sha256("\n".join(lines[:count]).encode()).hexdigest()
+
+
+def inbox_source(root, path, pages):
+    single_line(path, "source")
+    if (not re.fullmatch(r"[^`#]+\.(?:md|txt)", path, re.I)
+            or path.casefold() in {p.casefold() for p in (INDEX, *pages.values())}):
+        raise ValueError("Choose a separate project-relative .md or .txt inbox")
+    raw = read_bytes(root, path)
+    text = raw.decode("utf-8-sig")
+    check_text(path, text)
+    return raw, text.splitlines()
+
+
+def track_inbox(root, pages, text, lang, spec, dependencies):
+    match = re.fullmatch(r"(.+)#L(0|[1-9][0-9]{0,7})", spec)
+    if not match:
+        raise ValueError("Expected the last reviewed line · notes/log.md#L5")
+    path, count = match[1], int(match[2])
+    raw, lines = inbox_source(root, path, pages)
+    if count > len(lines):
+        raise ValueError("Checkpoint exceeds the last line")
+    cursors = inboxes(sections(INDEX, text), lang)
+    cursors[path] = (count, prefix_hash(lines, count))
+    dependencies[path] = raw
+    rows = [f"- `{p}` · L{n} · <!-- {digest} -->" for p, (n, digest) in cursors.items()]
+    return put_section(text, INBOXES[lang], "\n".join(rows))
+
+
+def inbox_changes(root, pages, path, cursors, observed):
+    if path not in cursors:
+        raise ValueError("No checkpoint for this inbox in the selected area")
+    start, digest = cursors[path]
+    observed[path], lines = inbox_source(root, path, pages)
+    if start > len(lines) or prefix_hash(lines, start) != digest:
+        raise ValueError("Earlier lines changed · recheck this source before advancing the checkpoint")
+    if start == len(lines):
+        return f"{path} · no appended lines since L{start}"
+    end = min(len(lines), start + 300)
+    out = [f"{path} · after L{start}"]
+    size = 0
+    for i in range(start, end):
+        row = f"L{i+1} · {lines[i]}"
+        size += len(row) + 1
+        if size > 24000:
+            break
+        out.append(row)
+    if start + len(out) - 1 < len(lines):
+        out.append(f"Partial · check remaining lines from L{start+len(out)} through L{len(lines)}")
+    return "\n".join(out)
+
+
+def read_version(root, info, observed, inbox=False):
+    """Bind a read to the exact project and bytes the caller saw, before the diff exists."""
+    digest = hashlib.sha256()
+    for part in (os.fsencode(root), VERSION.encode(), (info or "").encode()):
+        digest.update(part + b"\0")
+    for name, raw in sorted(observed.items()):
+        digest.update(name.encode() + b"\0" + hashlib.sha256(raw).digest())
+    return ("i" if inbox else "p") + digest.hexdigest()
+
+
 def reviewed(root, info, args, plan, dependencies):
     """Bind the reviewed diff to its project, Git context, inputs and exact bytes."""
     digest = hashlib.sha256()
     for part in [os.fsencode(root), VERSION.encode(), (info or "").encode(),
-                 (args.expect_branch or "").encode(), (args.withdraw or "").encode(),
+                 (args.expect_branch or "").encode(), (args.expected_version or "").encode(),
+                 (args.withdraw or "").encode(),
+                 (args.record or "").encode(), (args.feedback or "").encode(),
+                 (args.decide or "").encode(), str(args.point or "").encode(),
+                 (args.track or "").encode(), (args.result or "").encode(),
+                 b"progress" if args.progress else b"",
                  b"init" if args.init else b"update"]:
         digest.update(part + b"\0")
     for name, (before, after) in sorted(plan.items()):
@@ -931,6 +1340,15 @@ def receipt(plan):
     """Only the local writer reports success, after it read back the saved bytes."""
     pages = {name: hashlib.sha256(new).hexdigest() for name, (_, new) in plan.items()}
     print("Saved · " + json.dumps(pages, ensure_ascii=False, sort_keys=True))
+
+
+def append_progress(data, view):
+    exact_keys(data, "status evidence history")
+    for key in ("status", "evidence"):
+        if data[key] in view[key]:
+            raise ValueError("Expected new progress and new evidence")
+        if not data[key].startswith(view[key]):
+            data[key] = view[key] + " " + data[key]
 
 
 def proposal(root, info, args, pages, view):
@@ -975,11 +1393,7 @@ def proposal(root, info, args, pages, view):
     if set(data) != set(fields_needed.split(", ")):
         raise ValueError("Unexpected proposal fields")
     if args.update:
-        for key in ("status", "evidence"):
-            if data[key] in view[key]:
-                raise ValueError("Expected new progress and new evidence")
-            if not data[key].startswith(view[key]):
-                data[key] = view[key] + " " + data[key]
+        append_progress(data, view)
     args.data = json.dumps(data, ensure_ascii=False)
     return False
 
@@ -1058,6 +1472,46 @@ def replace_pages(root, plan, dependencies):
             lock.unlink(missing_ok=True)
 
 
+def add_decision(text, lang, code, title, date, decision, reason, source):
+    state = "已确认" if lang == "zh" else "accepted"
+    values = [date, state, decision, reason, source]
+    record = "\n".join(f"- {key} · {value}" for key, value in zip(LABELS[lang]["decision"], values))
+    return text + ("\n" if text.endswith("\n") else "\n\n") + f"## {code} · {title}\n\n{record}\n"
+
+
+def decide(text, lang, args, data, summary, records, body):
+    """An explicit, separate decision about one accepted point, never an implicit grant."""
+    exact_keys(data, "date by decision reason evidence")
+    for field, value in data.items():
+        single_line(value, field)
+    day = valid_date(args.decide, data["date"])
+    actor = data["by"]
+    view = presentations(sections(INDEX, text), lang).get(args.decide)
+    point = view.points.get(args.point) if view else None
+    prefix = f"   - {day} · {REPLIES[lang]['accepted']} · {actor} · "
+    if not point or " · " in actor or not point[-1].startswith(prefix):
+        raise ValueError("Match the latest acceptance on this point, including actor and event date")
+    ref = f"`{args.area or 'root'}/{args.decide}#{args.point}`"
+    if ref in text or (body is not None and ref in body):
+        raise ValueError("Decision already recorded for this presentation point")
+    _, _, confirmed, _, _, evidence = fields(INDEX, summary, LABELS[lang]["fields"])
+    label = "确认" if lang == "zh" else "accepted"
+    decision = f"{actor} {label} · {data['decision']} ({ref})"
+    source = data["evidence"]
+    history = f"{day} · {decision}"
+    if body is not None:
+        code = "D%03d" % (1 + max((int(k[1:]) for k in records), default=0))
+        if "](" in source:
+            raise ValueError("Use a plain source locator shared by both decision and handoff pages")
+        body = add_decision(body, lang, code, ref, data["date"], decision, data["reason"], source)
+        decision += f" ({code})"
+        history += f" ({code})"
+    else:
+        history += f" · {data['reason']} · {source}"
+    return {"confirmed": confirmed + " " + decision, "history": history,
+            "evidence": evidence if source in evidence else evidence + " " + source}, body
+
+
 def withdraw(name, text, lang, code, data, records):
     """Only change the old state and append a reference. Keep the original rationale."""
     if code not in records:
@@ -1084,10 +1538,8 @@ def withdraw(name, text, lang, code, data, records):
     # Evidence is shared with the overview. Turn a link back to this very log
     # into its plain label here, preserving the link in the overview.
     evidence = re.sub(r"\[([^\]\n]+)\]\(" + re.escape(name) + r"\)", r"\1", data["evidence"])
-    values = [data["date"], "已确认" if zh else "accepted", change, data["reason"], evidence]
-    record = "\n".join(f"- {key} · {val}" for key, val in zip(t["decision"], values))
-    result = "\n".join(lines)
-    return result + ("\n" if result.endswith("\n") else "\n\n") + f"## {new_id} · {title}\n\n{record}\n", new_id
+    result = add_decision("\n".join(lines), lang, new_id, title, data["date"], change, data["reason"], evidence)
+    return result, new_id
 
 
 def editable(name, original):
@@ -1118,22 +1570,27 @@ def update(root, info, args):
     name = scope_path(pages, args.area)
     dependencies = {INDEX: index} if name != INDEX else {}
     original = read_bytes(root, name) if name != INDEX else index
+    observed = {INDEX: index, name: original}
+    if args.expected_version and args.expected_version.startswith("p"):
+        if read_version(root, info, observed) != args.expected_version:
+            raise ValueError("Handoff changed since read · reread the affected scope before preview")
     lf, text = editable(name, original) if name != INDEX else (index_lf, home)
     t = LABELS[lang]
     plan = {}
     records = {}
     log = pages.get("decisions")
+    body = None
     if args.withdraw and not log:
         raise ValueError("Withdrawal requires an indexed v1 decision log")
     if not chat:
         blocks = handoff(name, text, t, None)
+    summary = chat.chunks[chat.heading] if chat else blocks[0]
     if log:
         prior = read_bytes(root, log)
         log_lf, body = editable(log, prior)
         records = decisions(log, body, lang)
         dependencies[log] = prior
     if args.request or args.proposal is not None:
-        summary = chat.chunks[chat.heading] if chat else blocks[0]
         view = dict(zip(KEYS, fields(name, summary, t["fields"])))
         if args.withdraw:
             if args.withdraw not in records:
@@ -1141,17 +1598,30 @@ def update(root, info, args):
             view["original"] = records[args.withdraw]
         if proposal(root, info, args, {**dependencies, name: original}, view):
             return 0
-    data = read_update(io.StringIO(args.data) if args.data is not None else sys.stdin,
-                       withdraw=bool(args.withdraw))
+    stream = io.StringIO(args.data) if args.data is not None else sys.stdin
+    discussion = bool(args.record or args.feedback)
+    modified = text
+    if discussion:
+        modified, data = record_discussion(text, lang, args, read_payload(stream))
+    elif args.decide:
+        data, newer = decide(text, lang, args, read_payload(stream), summary, records, body)
+    elif args.result:
+        data = read_payload(stream)
+        modified = save_result(text, lang, args.result, data)
+    else:
+        data = read_update(stream, withdraw=bool(args.withdraw))
+    if args.progress:
+        append_progress(data, dict(zip(KEYS, fields(name, summary, t["fields"]))))
     if args.withdraw:
+        newer, new_id = withdraw(log, body, lang, args.withdraw, data, records)
+    if log and (args.withdraw or args.decide):
         del dependencies[log]
         validate_refs({log: list(records.values())}, records)
-        newer, new_id = withdraw(log, body, lang, args.withdraw, data, records)
         records = decisions(log, newer, lang)
         links(root, log, newer)
         validate_refs({log: list(records.values())}, records)
-        # Update the overview first so stale permission is removed first.
         log_change = prior, encoded(prior, log_lf, body, newer)
+    if args.withdraw:
         fields_now = fields(name, blocks[0], t["fields"])
         if data["confirmed"] == fields_now[2] or data["next"] == fields_now[4]:
             raise ValueError("Review the current permission and replace the affected next step")
@@ -1160,7 +1630,19 @@ def update(root, info, args):
         data["history"] += f" ({args.withdraw} → {new_id})"
         for key in ("date", "reason", "decision"):
             del data[key]
-    modified = edit_summary(text, t["fields"], data, dt.date.today())
+    modified = edit_summary(modified, t["fields"], data, dt.date.today(), history_only=discussion)
+    if args.track:
+        modified = track_inbox(root, pages, modified, lang, args.track, dependencies)
+        if args.expected_version and args.expected_version.startswith("i"):
+            path = args.track.split("#", 1)[0]
+            observed[path] = dependencies[path]
+            if read_version(root, info, observed, inbox=True) != args.expected_version:
+                raise ValueError("Handoff or inbox changed since read · check --changes again")
+    chunks = sections(name, modified)
+    presentations(chunks, lang)
+    inboxes(chunks, lang)
+    for key, result in checkpoints(chunks, lang).items():
+        check_counts(key, result)
     if chat:
         current = Chat.parse(modified).summary()
     else:
@@ -1171,7 +1653,11 @@ def update(root, info, args):
     links(root, name, modified)
     plan[name] = original, encoded(original, lf, text, modified)
     if args.withdraw:
+        # Remove stale permission from the overview first.
         plan[log] = log_change
+    elif log and args.decide:
+        # The decision must exist before the handoff references its ID.
+        plan = {log: log_change, **plan}
     if reviewed(root, info, args, plan, dependencies):
         replace_pages(root, plan, dependencies)
         print("Updated and read back · " + ", ".join(plan) + "\n" + current)
@@ -1180,10 +1666,11 @@ def update(root, info, args):
 
 
 def report(root, info, args):
-    home = unwrap(read(root, INDEX))
+    observed = {}
+    home = unwrap(read(root, INDEX, observed))
     lang, pages, chat = layout(home)
     t = LABELS[lang]
-    scope_path(pages, args.area)
+    target = scope_path(pages, args.area)
     if chat and args.stale_days is not None:
         raise ValueError("Use --stale-days with a v1 checkpoint. Verify chat dates manually.")
     chosen = {INDEX: home}
@@ -1192,7 +1679,7 @@ def report(root, info, args):
     for key, path in pages.items():
         if (key == args.area or args.all or (not args.area and audit)
                 or (key == "decisions" and (audit or args.timeline))):
-            chosen[path] = read(root, path)
+            chosen[path] = read(root, path, observed if args.area == key else None)
     excluded = {p.casefold() for p in (INDEX, *pages.values())}
     events = source_events(root, args.source, excluded)
     blocks = {}
@@ -1214,18 +1701,47 @@ def report(root, info, args):
                 if args.check:
                     raise
                 cautions.append(str(error))
+        chunks = sections(name, text)
         if args.find:
             skip = () if chat else (t["current"], t["history"])
-            extra = searchable(sections(name, text), skip)
+            extra = searchable(chunks, skip)
             entries = list(extra) if chat else entries + list(extra)
+        if args.check:
+            presentations(chunks, lang)
+            inboxes(chunks, lang)
+            for key, result in checkpoints(chunks, lang).items():
+                counts += check_counts(key, result)
         if args.brief:
-            results = brief(sections(name, text))
+            results = result_brief(chunks, lang, args.result) if not args.result or name == target else ""
             if results:
+                try:
+                    check_counts(name, results)
+                except ValueError as error:
+                    cautions.append(str(error))
                 entries[0] += "\n\n" + results
+        elif args.discussion is not None and name == target:
+            discussion = discussion_report(presentations(chunks, lang), lang, args.discussion, args.point)
+            entries[0] = discussion + "\n\n## " + t["current"] + "\n" + entries[0]
+        elif args.changes is not None and name == target:
+            changes = inbox_changes(root, pages, args.changes, inboxes(chunks, lang), observed)
+            entries[0] += "\n\n" + changes
+        elif args.resume and name == target:
+            notes = resume_notes(chunks, lang)
+            if notes:
+                entries[0] += "\n\n" + notes
+        elif not (args.find or audit or args.timeline):
+            if DISCUSSIONS[lang] in chunks:
+                entries[0] += "\n\n" + DISCUSSIONS[lang] + " · --discussion"
+            if CHECKPOINTS[lang] in chunks:
+                entries[0] += "\n" + CHECKPOINTS[lang] + " · --brief"
+            for path, (n, _) in inboxes(chunks, lang).items():
+                entries[0] += f"\n{INBOXES[lang]} · {path}#L{n} · --changes"
         blocks[name] = entries
     if not chat and (args.check or args.timeline):
         validate_refs(blocks, records)
     print(version(root, info, chosen.keys()))
+    if args.resume or args.discussion is not None or args.changes is not None or (args.brief and not args.all):
+        print("Read version · --expected-version " + read_version(root, info, observed, args.changes is not None))
     if chat:
         print(chat.notice())
     for warning in cautions:
@@ -1282,6 +1798,16 @@ def main():
     mode.add_argument("--review", action="store_true", help="locate claims to compare with approved evidence")
     mode.add_argument("--find", metavar="TEXT", help="find matching handoff and decision blocks")
     mode.add_argument("--brief", action="store_true", help="summary and reusable results, without opening sources")
+    mode.add_argument("--resume", action="store_true", help="compact handoff with latest replies, results and inbox positions")
+    parser.add_argument("--result", metavar="ID", help="select one reusable result with --brief or save it with --update")
+    mode.add_argument("--discussion", nargs="?", const="", metavar="ID", help="show proposals and replies in presentation order")
+    parser.add_argument("--point", type=int, metavar="N", help="select an original 1-based point with --discussion")
+    mode.add_argument("--changes", metavar="PATH", help="check one permitted inbox for new lines since its saved checkpoint")
+    mode.add_argument("--record", metavar="ID", help="preview a new version of a presentation from JSON")
+    mode.add_argument("--feedback", metavar="ID", help="attach replies to numbered points of a shown presentation")
+    mode.add_argument("--decide", metavar="ID", help="record a confirmed decision for an explicitly accepted --point")
+    mode.add_argument("--progress", action="store_true", help="append progress and evidence without changing other fields")
+    parser.add_argument("--track", metavar="PATH#L5", help="bind the last reviewed inbox line to --progress or --update")
     mode.add_argument("--excerpt", action="append", metavar="PATH[#L3-L5]",
                       help="read only named, permitted evidence. Repeat for multiple excerpts")
     mode.add_argument("--update", action="store_true", help="preview one summary update and history entry from JSON on stdin")
@@ -1290,6 +1816,7 @@ def main():
     parser.add_argument("--request", action="store_true", help="emit a local read-only drafting request as JSON")
     parser.add_argument("--proposal", metavar="REVISION", help="preview a read-only model's JSON from stdin")
     parser.add_argument("--expect", metavar="ID", help="preview ID required with every --apply")
+    parser.add_argument("--expected-version", metavar="ID", help="check the version seen before preparing a direct update")
     parser.add_argument("--source", action="append", default=[], metavar="PATH",
                         help="repeat with --review or --timeline for permitted project-relative .md or .txt evidence")
     scope = parser.add_mutually_exclusive_group()
@@ -1310,16 +1837,37 @@ def main():
     args = parser.parse_args()
     if args.source and not (args.review or args.timeline):
         parser.error("--source requires --review or --timeline")
-    if args.update and args.all:
-        parser.error("Update one page at a time")
+    if (args.resume or args.update or args.progress or args.record or args.feedback or args.decide or args.changes is not None
+            or args.discussion is not None) and args.all:
+        parser.error("Select one handoff at a time")
+    if args.decide and args.point is None:
+        parser.error("Choose the accepted point with --point")
+    if args.point is not None and ((args.discussion is None and not args.decide) or args.point < 1):
+        parser.error("Use --point N with --discussion or --decide and a positive point number")
+    if args.result is not None and (not (args.brief or args.update) or args.all
+                                    or args.request or args.proposal is not None):
+        parser.error("--result requires --brief or a direct --update on one page")
+    for key in (args.record, args.feedback, args.decide, args.discussion or None, args.result):
+        if key is not None and not re.fullmatch(KEY, key):
+            parser.error("Expected a lower-case ID such as plan-v1")
+    if args.track is not None and (not args.track or not (args.update or args.progress)
+                                   or args.request or args.proposal is not None):
+        parser.error("--track requires a direct --update or --progress")
     if args.withdraw is not None and not re.fullmatch(DECISION_ID, args.withdraw):
         parser.error("Expected a decision ID")
-    writing = args.init or args.update or args.withdraw
+    writing = args.init or args.update or args.withdraw or args.record or args.feedback or args.progress or args.decide
+    if args.expected_version is not None:
+        if (not writing or args.init or args.request or args.proposal is not None
+                or not re.fullmatch(r"[pi][0-9a-f]{64}", args.expected_version)):
+            parser.error("Use --expected-version ID with a direct change to an existing handoff")
+        if args.expected_version.startswith("i") and not args.track:
+            parser.error("A version from --changes requires --track for the same inbox")
     if args.request or args.proposal is not None:
-        if not writing or args.data is not None or (args.request and (args.apply or args.proposal is not None)):
+        if (not (args.init or args.update or args.withdraw) or args.data is not None
+                or (args.request and (args.apply or args.proposal is not None))):
             parser.error("Use --request alone or --proposal REVISION with --init, --update or --withdraw")
     if (args.apply or args.data is not None) and not writing:
-        parser.error("--apply and --data require --init, --update or --withdraw")
+        parser.error("--apply and --data require a write operation")
     if (args.expect is not None) != args.apply:
         parser.error("Apply only a reviewed preview with --apply --expect ID")
     if (args.init or args.withdraw or args.inspect or args.timeline or args.excerpt) and (args.area is not None or args.all):
@@ -1352,7 +1900,7 @@ def main():
         return 0
     if args.excerpt:
         return excerpts(root, args.excerpt)
-    if args.update or args.withdraw:
+    if writing:
         return update(root, info, args)
     return report(root, info, args)
 
