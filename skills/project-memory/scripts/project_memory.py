@@ -17,7 +17,7 @@ import sys
 import tempfile
 from urllib.parse import unquote
 
-VERSION = "0.4.0-dev.7"
+VERSION = "0.4.0-dev.8"
 INDEX = "MEMORY.md"
 KEY = r"[a-z0-9][a-z0-9_-]{0,47}"
 ENTRY_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
@@ -40,7 +40,8 @@ LABELS = {
                    "Initial setup only."],
         "footer": "Notes for the next AI assistant",
         "portable": ("Follow the current request first. Match feedback to the version and order shown to the user. "
-                     "Keep pending proposals separate from decisions. Use results within their stated scope. Check only "
+                     "Keep pending proposals separate from decisions. State applicable limits in revised work. "
+                     "For current replies, check the relevant permitted source before answering. Check only "
                      "important gaps, conflicts or stale claims. For an independent audit, compare the requested "
                      "sources. Keep versions, decisions, reasons and limits on permission. Preserve this note "
                      "and prepend dated history when an update is authorized."),
@@ -75,7 +76,7 @@ LABELS = {
                    "记录第一个可核实的停点。", "仅完成初始化。"],
         "footer": "给未来 AI 助手的说明",
         "portable": ("先接住本轮请求。评论方案时按用户看到的版本、原句和顺序定位，区分待审观点与已确认决定。"
-                     "继续写作时沿用有效成果，只补查关键缺口、冲突和过期内容。"
+                     "问当前反馈先核对获准的对应来源。继续写作时沿用有效成果，在成品中写明适用限制，只补查关键缺口、冲突和过期内容。"
                      "独立复核按指定范围对照原件。保留统计口径、版本、决定和当时理由。"
                      "建议与计划不能证明批准或完成。经授权更新时保留历史和本说明，最新记录放在历史顶部。"),
         "created": "建立交接，尚未据此派工。",
@@ -352,7 +353,7 @@ RESULTS = {"资料与成果", "重要成果", "成果与核验范围", "已有�
 DECISIONS = {"重要决定", "重要决定与理由", "重要决策", "决定与理由", "决策记录",
              "important decisions", "decisions", "decisions and reasons"}
 HISTORY = {"交接历史", "历史记录", "关键历史", "history", "key history"}
-LIMITS = {"重要提醒与限制", "限制", "constraints", "restrictions"}
+LIMITS = {"重要提醒与限制", "限制", "使用限制", "用途与限制", "constraints", "restrictions", "limits", "usage limits"}
 NEXT = {"下一步行动", "下一步", "next steps"}
 INSTRUCTIONS = {"给未来 ai 助手的说明", "给未来ai助手的说明", "notes for the next ai assistant",
                 "instructions for the next ai assistant"}
@@ -859,7 +860,7 @@ def update_fields(data, *, init=False, withdraw=False):
 DATED_ROW = re.compile(r"^((?:[-*+] )?(?:\*\*)?)(\d{4}-\d{2}-\d{2})((?:\*\*)?\s*[·：:]\s*)\S")
 
 
-def edit_summary(text, labels, data, day, *, history_only=False):
+def edit_summary(text, labels, data, day, *, history_only=False, additional_history=()):
     """Only update unambiguous fields in a flat summary. Preserve all unrelated characters."""
     spans = list(page_sections(text))
 
@@ -916,7 +917,8 @@ def edit_summary(text, labels, data, day, *, history_only=False):
         if key in data or key == "updated":
             value = day.isoformat() + old[10:] if key == "updated" else data[key]
             lines[i] = row[1] + value + row[4]
-    lines.insert(start, first[1] + day.isoformat() + first[3] + data["history"])
+    prefix = first[1] + day.isoformat() + first[3]
+    lines[start:start] = [prefix + event for event in (data["history"], *additional_history)]
     return "\n".join(lines)
 
 
@@ -1073,12 +1075,11 @@ def presentations(chunks, lang):
     return views
 
 
-def record_discussion(text, lang, args, data):
-    key = args.record or args.feedback
+def record_discussion(text, lang, key, data, *, feedback=False):
     views = presentations(sections(INDEX, text), lang)
     zh = lang == "zh"
-    exact_keys(data, "date by source " + ("version delivery points" if args.record else "items"))
-    batch = data.pop("points" if args.record else "items")
+    exact_keys(data, "date by source " + ("items" if feedback else "version delivery points"))
+    batch = data.pop("items" if feedback else "points")
     if not isinstance(batch, list) or not batch or len(batch) > 100:
         raise ValueError("Supply a list of 1 to 100 points or replies")
     for field, value in data.items():
@@ -1087,7 +1088,7 @@ def record_discussion(text, lang, args, data):
     actor, source = data["by"], data["source"]
     if " · " in actor:
         raise ValueError("Use one name or role without the record separator")
-    if args.record:
+    if not feedback:
         if data["delivery"] not in DELIVERY[lang]:
             raise ValueError("Use a new presentation ID and delivery shown or draft")
         label = DELIVERY[lang][data["delivery"]]
@@ -1140,7 +1141,7 @@ def record_discussion(text, lang, args, data):
         history = f"{day} · {label} · `{key}` ({', '.join(map(str, changed))}) · {actor} · {source}"
     body = "\n\n".join(view.render() for view in views.values())
     modified = put_section(text, DISCUSSIONS[lang], body)
-    return modified, {"history": history}
+    return modified, history
 
 
 def latest_presentation(views, lang):
@@ -1148,7 +1149,7 @@ def latest_presentation(views, lang):
     return max(shown or views, key=lambda k: views[k].day)
 
 
-def resume_notes(chunks, lang, limit=1600):
+def resume_notes(chunks, lang, limit=1600, *, cursors, selected=None):
     """Summarize stored activity only. Never resolve a decision or open a linked file."""
     zh = lang == "zh"
     warning = ("仅显示部分记录，按需查看对应方案、成果或收件位置。" if zh else
@@ -1166,11 +1167,18 @@ def resume_notes(chunks, lang, limit=1600):
         remaining -= len(note) + 1
         return True
 
-    # Keep a long proposal from hiding the location of an unchecked reply.
-    for path, (n, _) in inboxes(chunks, lang).items():
-        label = "外部记录，尚未查新" if zh else "External log, updates not checked"
-        include(f"{label} · {path}#L{n} · --changes")
     views = presentations(chunks, lang)
+    results = checkpoints(chunks, lang)
+    include(f"本页专栏已登记 · 方案 {len(views)} · 成果 {len(results)} · 收件位置 {len(cursors)}" if zh else
+            f"Registered here · proposals {len(views)} · results {len(results)} · inbox checkpoints {len(cursors)}")
+    if not cursors and selected is None:
+        include("登记收件位置前用 --resume --source 相对路径 取得收件版本。" if zh else
+                "Before tracking a log, use --resume --source PATH for its inbox read version.")
+    # Keep a long proposal from hiding the location of an unchecked reply.
+    for path, (n, _) in cursors.items():
+        if path != selected:
+            label = "上次核到，问现状先查新" if zh else "Last checked, verify before reporting current replies"
+            include(f"{label} · {path}#L{n} · --changes")
     if views:
         key = latest_presentation(views, lang)
         view = views[key]
@@ -1197,7 +1205,7 @@ def resume_notes(chunks, lang, limit=1600):
                                    f" (earlier replies: --discussion {key} --point {number})")
                 if not include(f"{point[0]}  [{status}]"):
                     include(f"--discussion {key} --point {number}")
-    for name, record in checkpoints(chunks, lang).items():
+    for name, record in results.items():
         values = fields(name, record.partition("\n")[2], RESULT_FIELDS[lang])
         if not include(f"--brief --result {name} · {values[0]} · {values[2]} · {values[3]}"):
             include(f"--brief --result {name}")
@@ -1272,17 +1280,20 @@ def track_inbox(root, pages, text, lang, spec, dependencies):
     return put_section(text, INBOXES[lang], "\n".join(rows))
 
 
-def inbox_changes(root, pages, path, cursors, observed):
-    if path not in cursors:
-        raise ValueError("No checkpoint for this inbox in the selected area")
-    start, digest = cursors[path]
+def inbox_changes(root, pages, path, cursors, observed, *, allow_initial=False):
+    initial = path not in cursors
+    if initial and not allow_initial:
+        raise ValueError("No checkpoint for this inbox in the selected area · use --resume --source PATH for first read")
+    start, digest = cursors.get(path, (0, None))
     observed[path], lines = inbox_source(root, path, pages)
-    if start > len(lines) or prefix_hash(lines, start) != digest:
+    if not initial and (start > len(lines) or prefix_hash(lines, start) != digest):
         raise ValueError("Earlier lines changed · recheck this source before advancing the checkpoint")
     if start == len(lines):
+        if initial:
+            return f"{path} · no checkpoint · empty file"
         return f"{path} · no appended lines since L{start}"
     end = min(len(lines), start + 300)
-    out = [f"{path} · after L{start}"]
+    out = [f"{path} · no checkpoint · first read" if initial else f"{path} · after L{start}"]
     size = 0
     for i in range(start, end):
         row = f"L{i+1} · {lines[i]}"
@@ -1311,7 +1322,7 @@ def reviewed(root, info, args, plan, dependencies):
     for part in [os.fsencode(root), VERSION.encode(), (info or "").encode(),
                  (args.expect_branch or "").encode(), (args.expected_version or "").encode(),
                  (args.withdraw or "").encode(),
-                 (args.record or "").encode(), (args.feedback or "").encode(),
+                 (args.record or "").encode(), (args.with_record or "").encode(), (args.feedback or "").encode(),
                  (args.decide or "").encode(), str(args.point or "").encode(),
                  (args.track or "").encode(), (args.result or "").encode(),
                  b"progress" if args.progress else b"",
@@ -1601,13 +1612,22 @@ def update(root, info, args):
     stream = io.StringIO(args.data) if args.data is not None else sys.stdin
     discussion = bool(args.record or args.feedback)
     modified = text
+    additional_history = ()
     if discussion:
-        modified, data = record_discussion(text, lang, args, read_payload(stream))
+        modified, history = record_discussion(text, lang, args.record or args.feedback, read_payload(stream),
+                                              feedback=bool(args.feedback))
+        data = {"history": history}
     elif args.decide:
         data, newer = decide(text, lang, args, read_payload(stream), summary, records, body)
-    elif args.result:
+    elif args.update and (args.with_record or args.result):
         data = read_payload(stream)
-        modified = save_result(text, lang, args.result, data)
+        if args.with_record:
+            modified, history = record_discussion(modified, lang, args.with_record, data.pop("record", None))
+            additional_history = (history,)
+        if args.result:
+            modified = save_result(modified, lang, args.result, data)
+        else:
+            update_fields(data)
     else:
         data = read_update(stream, withdraw=bool(args.withdraw))
     if args.progress:
@@ -1630,14 +1650,15 @@ def update(root, info, args):
         data["history"] += f" ({args.withdraw} → {new_id})"
         for key in ("date", "reason", "decision"):
             del data[key]
-    modified = edit_summary(modified, t["fields"], data, dt.date.today(), history_only=discussion)
+    modified = edit_summary(modified, t["fields"], data, dt.date.today(), history_only=discussion,
+                            additional_history=additional_history)
     if args.track:
         modified = track_inbox(root, pages, modified, lang, args.track, dependencies)
         if args.expected_version and args.expected_version.startswith("i"):
             path = args.track.split("#", 1)[0]
             observed[path] = dependencies[path]
             if read_version(root, info, observed, inbox=True) != args.expected_version:
-                raise ValueError("Handoff or inbox changed since read · check --changes again")
+                raise ValueError("Handoff or inbox changed since read · reread the same source")
     chunks = sections(name, modified)
     presentations(chunks, lang)
     inboxes(chunks, lang)
@@ -1681,7 +1702,8 @@ def report(root, info, args):
                 or (key == "decisions" and (audit or args.timeline))):
             chosen[path] = read(root, path, observed if args.area == key else None)
     excluded = {p.casefold() for p in (INDEX, *pages.values())}
-    events = source_events(root, args.source, excluded)
+    events = source_events(root, args.source, excluded) if args.review or args.timeline else []
+    inbox = args.source[0] if args.resume and args.source else args.changes
     blocks = {}
     records = {}
     counts = 0
@@ -1702,6 +1724,9 @@ def report(root, info, args):
                     raise
                 cautions.append(str(error))
         chunks = sections(name, text)
+        if not chat and (args.resume or args.brief or args.discussion is not None or inbox is not None):
+            for title, body in select(chunks, LIMITS):
+                entries[0] += f"\n\n## {title}\n{body}"
         if args.find:
             skip = () if chat else (t["current"], t["history"])
             extra = searchable(chunks, skip)
@@ -1722,13 +1747,13 @@ def report(root, info, args):
         elif args.discussion is not None and name == target:
             discussion = discussion_report(presentations(chunks, lang), lang, args.discussion, args.point)
             entries[0] = discussion + "\n\n## " + t["current"] + "\n" + entries[0]
-        elif args.changes is not None and name == target:
-            changes = inbox_changes(root, pages, args.changes, inboxes(chunks, lang), observed)
-            entries[0] += "\n\n" + changes
-        elif args.resume and name == target:
-            notes = resume_notes(chunks, lang)
-            if notes:
-                entries[0] += "\n\n" + notes
+        elif (args.resume or inbox is not None) and name == target:
+            cursors = inboxes(chunks, lang)
+            if args.resume:
+                entries[0] += "\n\n" + resume_notes(chunks, lang, cursors=cursors, selected=inbox)
+            if inbox is not None:
+                changes = inbox_changes(root, pages, inbox, cursors, observed, allow_initial=args.resume)
+                entries[0] += "\n\n" + changes
         elif not (args.find or audit or args.timeline):
             if DISCUSSIONS[lang] in chunks:
                 entries[0] += "\n\n" + DISCUSSIONS[lang] + " · --discussion"
@@ -1741,7 +1766,10 @@ def report(root, info, args):
         validate_refs(blocks, records)
     print(version(root, info, chosen.keys()))
     if args.resume or args.discussion is not None or args.changes is not None or (args.brief and not args.all):
-        print("Read version · --expected-version " + read_version(root, info, observed, args.changes is not None))
+        print("Read version · --expected-version " + read_version(root, info, observed, inbox is not None))
+    if args.brief or args.discussion is not None:
+        print("交付提示 · 成品写明用途和限制。只引用有记录的事实和当时的理由。" if lang == "zh" else
+              "Delivery note · State applicable use and limits in the deliverable. Cite only documented facts and reasons.")
     if chat:
         print(chat.notice())
     for warning in cautions:
@@ -1804,6 +1832,8 @@ def main():
     parser.add_argument("--point", type=int, metavar="N", help="select an original 1-based point with --discussion")
     mode.add_argument("--changes", metavar="PATH", help="check one permitted inbox for new lines since its saved checkpoint")
     mode.add_argument("--record", metavar="ID", help="preview a new version of a presentation from JSON")
+    parser.add_argument("--with-record", metavar="ID",
+                        help="include a presentation in --update. With --track supply the inbox read version")
     mode.add_argument("--feedback", metavar="ID", help="attach replies to numbered points of a shown presentation")
     mode.add_argument("--decide", metavar="ID", help="record a confirmed decision for an explicitly accepted --point")
     mode.add_argument("--progress", action="store_true", help="append progress and evidence without changing other fields")
@@ -1818,7 +1848,7 @@ def main():
     parser.add_argument("--expect", metavar="ID", help="preview ID required with every --apply")
     parser.add_argument("--expected-version", metavar="ID", help="check the version seen before preparing a direct update")
     parser.add_argument("--source", action="append", default=[], metavar="PATH",
-                        help="repeat with --review or --timeline for permitted project-relative .md or .txt evidence")
+                        help="one permitted local log with --resume, repeatable with --review or --timeline")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--area", help="include only this area plus shared context")
     scope.add_argument("--all", action="store_true", help="include all areas")
@@ -1835,8 +1865,8 @@ def main():
     setup.add_argument("--entry", action="append", choices=ENTRY_FILES, default=[],
                        help="create a short assistant guide when absent")
     args = parser.parse_args()
-    if args.source and not (args.review or args.timeline):
-        parser.error("--source requires --review or --timeline")
+    if args.source and not (args.review or args.timeline or (args.resume and len(args.source) == 1)):
+        parser.error("--source requires --review, --timeline or a single log with --resume")
     if (args.resume or args.update or args.progress or args.record or args.feedback or args.decide or args.changes is not None
             or args.discussion is not None) and args.all:
         parser.error("Select one handoff at a time")
@@ -1847,7 +1877,9 @@ def main():
     if args.result is not None and (not (args.brief or args.update) or args.all
                                     or args.request or args.proposal is not None):
         parser.error("--result requires --brief or a direct --update on one page")
-    for key in (args.record, args.feedback, args.decide, args.discussion or None, args.result):
+    if args.with_record is not None and (not args.update or args.request or args.proposal is not None):
+        parser.error("--with-record requires a direct --update")
+    for key in (args.record, args.with_record, args.feedback, args.decide, args.discussion or None, args.result):
         if key is not None and not re.fullmatch(KEY, key):
             parser.error("Expected a lower-case ID such as plan-v1")
     if args.track is not None and (not args.track or not (args.update or args.progress)
@@ -1861,7 +1893,9 @@ def main():
                 or not re.fullmatch(r"[pi][0-9a-f]{64}", args.expected_version)):
             parser.error("Use --expected-version ID with a direct change to an existing handoff")
         if args.expected_version.startswith("i") and not args.track:
-            parser.error("A version from --changes requires --track for the same inbox")
+            parser.error("An inbox read version requires --track for the same inbox")
+    if args.with_record and args.track and not (args.expected_version or "").startswith("i"):
+        parser.error("With --with-record and --track, first read --resume --source PATH and pass its --expected-version")
     if args.request or args.proposal is not None:
         if (not (args.init or args.update or args.withdraw) or args.data is not None
                 or (args.request and (args.apply or args.proposal is not None))):

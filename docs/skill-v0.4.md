@@ -1,17 +1,18 @@
 # Project Memory Skill v0.4 开发版
 
-**0.4.0-dev.7 · 本地开发版**　项目里启用 Skill 后，可以直接说“原来第二点改一下，其他照旧”或“沿用上次调研，给我一份内部提纲”。助手按获准范围维护可带走的 Markdown。普通聊天也可以直接使用交接记录。保存需要维护授权和文件权限。先用独立的测试文件夹验证客户端能找到期望的版本。
+**0.4.0-dev.8 · 本地开发版**　项目里启用 Skill 后，可以直接说“原来第二点改一下，其他照旧”或“沿用上次调研，给我一份内部提纲”。助手按获准范围维护可带走的 Markdown。普通聊天也可以直接使用交接记录。保存需要维护授权和文件权限。先用独立的测试文件夹验证客户端能找到期望的版本。
 
 ## 本版可以试什么
 
 | 场景 | 操作与边界 |
 | --- | --- |
-| 恢复进度 | 只说“继续”时，用 `--resume` 找当前交接、最近展示稿的逐条反馈、可用成果和待查来源。已答的内容无需重复提问，缺少记录的项保持未知 |
-| 讨论延续 | 记录展示稿的原句、编号和理由。逐项保留不同日期的反馈。拟稿单独标记，讨论不会自动改成生效决定 |
+| 恢复进度 | `--resume` 给出当前交接、专栏登记数量、最近展示稿的逐条反馈、可用成果和待查来源。没有登记的方案仍可能在原稿里 |
+| 讨论与改稿 | 保留用户看到的顺序、当时的理由和后来逐项的反馈。改稿把影响用途的限制写进成品，原稿没有注明的动因保持未知。拟稿、反馈和生效决定分开 |
 | 复用研究与经验 | 保存带用途、出处、限制和回查条件的成果，读取指定成果时无需打开原件。换版保留旧值和替代关系 |
 | 追加进展 | 新增状态与依据，保持原决定、未解决项和待办。更正旧说法时改用局部修订 |
-| 等待回信 | 记录单个项目文本和已核位置，下次只展示后续行。前文变动时提示复核。没有后台监听或邮箱访问 |
-| 避免覆盖他人的改动 | 从读取到生成预览，可用 `--expected-version` 拒绝基于过期内容的改动。从预览到保存，仍须用 `--apply --expect` 匹配核过的差异 |
+| 等待回信 | 询问当前状态时，助手先查对应的获准记录。只有 Read 也可直接打开短文件读到末尾。按事件日和版本区分收到、执行和验证。无法查实时说明上次核到哪里 |
+| 同页登记 | 已有交接时，可将方案、可复用成果和最后核过的收件行随交接更新一起预览、写回。各部分按需选择，保留方案和交接两条历史 |
+| 避免覆盖他人的改动 | `--expected-version` 核对从读取到预览之间的变化。同时登记方案和收件位置时，必须使用包含该来源的读取版本。保存时仍须用 `--apply --expect` 匹配核过的差异 |
 
 以上操作复用已有预览、版本检查、替换和回读机制。工具不检测客户端切换，跨会话恢复依赖已保存、可访问的记录。见[命令与写回格式](../skills/project-memory/references/usage.md)。
 
@@ -34,9 +35,12 @@ python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill
 python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --discussion guide-1 --point 2
 python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --brief --result visit
 python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --changes notes/walk.md
+python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --resume --source notes/walk.md
 ```
 
-四条命令按需选择。第一条给出接手概览，只显示上次查到哪里。第二条定位用户看到的第二项和当时理由。第三条取访谈摘要及限制。第四条才会打开指定收件文件，核对上次处理位置并显示新记录，不改变交接或已核位置。请在独立副本试写。自动化覆盖与后续真实客户端验证分别见[连续性验证](../tests/skill/continuity.md)。
+按任务选一条即可。前三条依次查看接手概览、原第二项和当时理由、访谈摘要及限制，都不打开外部记录。询问反馈现状时用第四条检查已登记的来源。还需要概览或尚未登记位置时，可直接用第五条，首次会从第一行开始。两种查新命令一次只打开明确指定的一个收件文件，前文改动会提示复核，均不推进位置。没有后台监听或邮箱访问。
+
+要保存多项关联成果，见[同页一次登记](../skills/project-memory/references/usage.md#同页一次登记)。只在独立副本试写。脚本和实际客户端分开[验证](../tests/skill/continuity.md)。
 
 ## 安装到一个项目
 
@@ -57,7 +61,7 @@ python3 -B skills/project-memory/scripts/install.py --client claude --root ./dem
 
 ## 自动加载与入口选择
 
-从 0.4.0-dev.5 起，入口按客户端生成。入口只提示何时、从哪里加载，不导入整个技能或项目记录，不注册钩子，不调整读写权限。
+从 0.4.0-dev.5 起，入口按客户端生成。短指南提示何时加载、怎样定位展示稿、查新和保留使用限制。入口不导入整个技能或项目记录，不注册钩子，不调整读写权限。
 
 | 安装方式 | Codex | Claude Code |
 | --- | --- | --- |

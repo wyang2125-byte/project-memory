@@ -72,6 +72,114 @@ class Checkpoints(unittest.TestCase):
         return "--expected-version", re.search(r"^Read version · --expected-version ([pi][0-9a-f]{64})$",
                                                out, re.M)[1]
 
+    def test_resume_counts_only_managed_records_even_on_portable_pages(self):
+        self.home.write_text("# Draft\n## Current status\nAwaiting edits.\n## Results\nOld notes.\n"
+                             "## Constraints\nInternal only.\n## History\n- 2026-01-12 · Initial draft.\n",
+                             encoding="utf-8")
+        opened, out = self.observe("--resume")
+        self.assertEqual(opened, ["MEMORY.md"])
+        self.assertIn("Registered here · proposals 0 · results 0 · inbox checkpoints 0", out)
+        self.assertEqual(out.count("Internal only."), 1)
+        self.assertIn("Old notes.", self.call("--brief"))
+
+    def test_resume_source_first_read_and_delta_are_scoped_and_read_only(self):
+        path = self.root / "mail.txt"
+        path.write_bytes(b"first\r\n\r\nsecond\r\n")
+        other = self.root / "other.md"
+        other.write_text("unrelated", encoding="utf-8")
+        self.save("--progress", "--track", "other.md#L1", data=self.progress)
+        before = self.snapshot()
+        self.assertIn("No checkpoint", self.call("--changes", "mail.txt", code=2))
+        self.assertEqual(self.observe("--resume")[0], ["MEMORY.md"])
+        args = ("--resume", "--source", "mail.txt")
+        opened, out = self.observe(*args)
+        self.assertEqual(opened, ["MEMORY.md", "mail.txt"])
+        self.assertIn("方案 0 · 成果 0 · 收件位置 1", out)
+        self.assertIn("other.md#L1", out)
+        self.assertIn("no checkpoint · first read", out)
+        self.assertIn("L1 · first\nL2 · \nL3 · second", out)
+        self.assertNotIn("unrelated", out)
+        self.assertEqual(self.snapshot(), before)
+        self.save("--update", "--track", "mail.txt#L1", *self.read_id(*args),
+                  data=dict(open="核对第二封。", evidence="已读第一封。", history="登记第一封。"))
+        before = self.snapshot()
+        opened, delta = self.observe(*args)
+        self.assertEqual(opened, ["MEMORY.md", "mail.txt"])
+        self.assertIn("收件位置 2", delta)
+        self.assertIn("other.md#L1", delta)
+        self.assertNotIn("mail.txt#L1", delta)
+        self.assertNotIn("first", delta)
+        self.assertIn("L3 · second", delta)
+        self.assertEqual(self.read_id(*args), self.read_id("--changes", "mail.txt"))
+        self.assertEqual(self.snapshot(), before)
+        path.write_text("edited\n\nsecond\nthird", encoding="utf-8")
+        warning = self.call(*args, code=2)
+        self.assertIn("Earlier lines changed", warning)
+        self.assertNotIn("third", warning)
+
+    def test_first_read_empty_and_partial_do_not_claim_the_log_is_complete(self):
+        path = self.root / "mail.md"
+        args = ("--resume", "--source", "mail.md")
+        path.touch()
+        self.assertIn("no checkpoint · empty file", self.call(*args))
+        path.write_text("reply\n" * 300 + "pending\n", encoding="utf-8")
+        out = self.call(*args)
+        self.assertIn("L300 · reply", out)
+        self.assertIn("Partial · check remaining lines from L301 through L301", out)
+        self.assertNotIn("pending", out)
+        self.assertIn("L301 · pending", self.call("--excerpt", "mail.md#L301"))
+        path.write_text("start\n" + "x" * 24000 + "\nend", encoding="utf-8")
+        out = self.call(*args)
+        self.assertIn("from L2 through L3", out)
+        self.assertNotIn("L3 · end", out)
+        self.assertNotIn("收件记录位置", self.home.read_text(encoding="utf-8"))
+
+    def test_resume_source_rejects_ambiguous_private_and_non_project_inputs(self):
+        self.home.unlink()
+        self.save("--init", "--section", "a=Area")
+        (self.root / "a.md").write_text("do not print", encoding="utf-8")
+        (self.root / "b.md").write_text("password=EXAMPLE_ONLY_DO_NOT_PRINT", encoding="utf-8")
+        before = self.snapshot()
+        for opt in [("a.md", "--source", "b.md"), ("a.md", "--all"), ("a.md", "--apply", "--expect", "old"),
+                    ("b.md",), ("",), ("../a.md",), ("missing.md",), ("MEMORY.md",), ("memory/a.md",),
+                    ("memory/decisions.md",), (".git/test.md",), (".agents/skills/sample/SKILL.md",)]:
+            out = self.call("--resume", "--source", *opt, code=2)
+            for value in ("do not print", "EXAMPLE_ONLY", "Read version"):
+                self.assertNotIn(value, out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_delivery_keeps_limits_on_overview_and_selected_area_without_other_reads(self):
+        self.home.unlink()
+        self.save("--init", "--section", "doc=Writing", "--section", "art=Illustration")
+        for path, text in (("MEMORY.md", "Drafts only."), ("memory/doc.md", "No quotes."),
+                           ("memory/art.md", "Only sketch.")):
+            with (self.root / path).open("a", encoding="utf-8") as handle:
+                handle.write("\n## Restrictions\n" + text + "\n")
+        target = ("--area", "doc")
+        self.save("--update", "--with-record", "draft", "--result", "survey", *target,
+                  data=dict(self.research(), record=self.plan))
+        before = self.snapshot()
+        for args in [("--brief", "--result", "survey"), ("--discussion", "draft", "--point", "2"), ("--resume",)]:
+            opened, out = self.observe(*target, *args)
+            self.assertEqual(opened, ["MEMORY.md", "memory/doc.md"])
+            for limit in ("Drafts only.", "No quotes."):
+                self.assertEqual(out.count(limit), 1)
+            self.assertNotIn("Only sketch.", out)
+            if "--discussion" in args:
+                self.assertIn(self.plan["points"][1]["reason"], out)
+                self.assertNotIn(self.plan["points"][0]["reason"], out)
+            if "--brief" in args:
+                self.assertIn(self.research()["result"]["limits"], out)
+        self.assertEqual(before, self.snapshot())
+
+    def test_chinese_limits_are_delivered_once_including_the_source_view(self):
+        with self.home.open("a", encoding="utf-8") as handle:
+            handle.write("\n## 使用限制\n限审阅人内部使用。\n")
+        (self.root / "mail.txt").write_text("draft\n", encoding="utf-8")
+        self.save("--progress", "--track", "mail.txt#L1", data=self.progress)
+        for args in (("--resume",), ("--brief",), ("--changes", "mail.txt"), ("--resume", "--source", "mail.txt")):
+            self.assertEqual(self.call(*args).count("限审阅人内部使用。"), 1)
+
     def test_resume_keeps_separate_reply_states_and_inbox_positions(self):
         shutil.copytree(EXAMPLES / "exhibition", self.root, dirs_exist_ok=True)
         self.save("--feedback", "guide-1", data=dict(self.reply, items=[
@@ -497,6 +605,128 @@ class Checkpoints(unittest.TestCase):
                     result=dict(version="汇总第 2 版", summary="甲组 64 张讨论出行，乙组 36 张讨论住宿。",
                                 use="内部提纲", limits="样本不同，不能作排名。", source="摘录表第 2 版",
                                 recheck="数字更正、增加论断或要求独立复核。"))
+
+    def test_one_preview_and_receipt_for_initial_handoff_on_existing_page(self):
+        inbox = self.root / "mail.txt"
+        inbox.write_text("received\n", encoding="utf-8")
+        data = dict(self.research(), record=self.plan)
+        del data["next"]
+        before = self.home.read_text(encoding="utf-8")
+        expected = self.read_id("--resume", "--source", "mail.txt")
+        args = ("--update", "--with-record", "guide", "--result", "survey", "--track", "mail.txt#L1")
+        self.assertEqual(self.save(*args, *expected, data=data), {"MEMORY.md"})
+        after = self.home.read_text(encoding="utf-8")
+        for row in before.splitlines():
+            if row.startswith(("- 已确认", "- 下一步", "- 待核实", "- 2026")):
+                self.assertIn(row, after)
+        history = after.split("## 交接历史")[1]
+        self.assertEqual(history.count(data["history"]), 1)
+        self.assertEqual(history.count("已展示 · 展览方案 1 (`guide`)"), 1)
+        self.assertIn("方案 1 · 成果 1 · 收件位置 1", self.call("--resume"))
+        self.assertIn("减少排队", self.call("--discussion", "guide", "--point", "2"))
+        self.assertIn("不能作排名", self.call("--brief", "--result", "survey"))
+        inbox.write_text("received\nnew letter\n", encoding="utf-8")
+        self.assertIn("L2 · new letter", self.call("--changes", "mail.txt"))
+        self.call("--check")
+
+    def test_documented_combined_example_reads_and_saves_only_the_selected_area(self):
+        self.home.unlink()
+        self.save("--init", "--lang", "zh", "--section", "doc=稿件", "--section", "art=插图")
+        log = self.root / "notes/log.md"
+        log.parent.mkdir()
+        log.write_text("one\ntwo\nthree\nfour\n", encoding="utf-8")
+        usage = (CLI.parents[1] / "references/usage.md").read_text(encoding="utf-8")
+        example = usage.split("## 同页一次登记\n", 1)[1].split("\n## ", 1)[0]
+        data = json.loads(example.split("```json\n", 1)[1].split("\n```", 1)[0])
+        summary = ("--resume", "--source", "notes/log.md", "--area", "doc")
+        opened, out = self.observe(*summary)
+        self.assertEqual(opened, ["MEMORY.md", "memory/doc.md", "notes/log.md"])
+        self.assertIn("L4 · four", out)
+        flags = ("--update", "--with-record", "plan-1", "--result", "summary", "--track", "notes/log.md#L4")
+        version = self.read_id(*summary)
+        self.call(*flags, "--area", "art", *version, data=data, code=2)
+        before = self.snapshot()
+        self.assertEqual(self.save(*flags, "--area", "doc", *version, data=data), {"memory/doc.md"})
+        self.assertEqual([p for p, content in self.snapshot().items() if before.get(p) != content],
+                         [Path("memory/doc.md")])
+        self.assertIn("no appended lines", self.call(*summary))
+        self.assertIn("2. 保留索引。", self.call("--discussion", "plan-1", "--area", "doc"))
+        self.call("--check")
+
+    def test_combined_registration_requires_correct_scope_and_complete_data(self):
+        before = self.snapshot()
+        data = dict(self.research(), record=self.plan)
+        args = ("--update", "--with-record", "guide", "--result", "survey")
+        for bad in (self.research(), dict(data, record=None), dict(data, record=dict(self.plan, points=[])),
+                    dict(data, result={}), dict(data, status=None), dict(data, extra="no"),
+                    dict(data, record=dict(self.plan, decision="approve"))):
+            self.assertNotIn("Preview only", self.call(*args, data=bad, code=2))
+        for flags in [("--update",), ("--update", "--result", "survey"), ("--update", "--with-record", "guide"),
+                      (*args, "--track", "missing.md#L1"), (*args, "--all"), ("--update", "--with-record", "../p"),
+                      ("--progress", "--with-record", "guide"), ("--record", "x", "--with-record", "guide")]:
+            self.call(*flags, data=data, code=2)
+        for flags in [("--request",), ("--proposal", "old")]:
+            self.call("--update", "--with-record", "guide", *flags, code=2)
+        self.assertEqual(self.snapshot(), before)
+        self.save("--record", "guide", data=self.plan)
+        before = self.snapshot()
+        self.call(*args, data=data, code=2)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_first_read_covers_source_and_handoff_through_combined_save(self):
+        path = self.root / "mail.md"
+        path.write_text("one\n", encoding="utf-8")
+        (self.root / "another.md").write_bytes(path.read_bytes())
+        expected = self.read_id("--resume", "--source", "mail.md")
+        self.assertTrue(expected[1].startswith("i"))
+        data = dict(self.progress, record=self.plan)
+        flags = ("--update", "--with-record", "guide")
+        args = (*flags, "--track", "mail.md#L1")
+        preview = self.preview(*args, *expected, data=data)
+        before = self.snapshot()
+        self.call(*flags, *expected, data=data, code=2)
+        self.call(*flags, "--track", "another.md#L1", *expected, data=data, code=2)
+        self.call(*args, *preview, data=data, code=2)
+        self.call(*args, *expected, *preview, data=dict(data, record=dict(self.plan, by="另一位")), code=2)
+        self.assertEqual(self.snapshot(), before)
+        for changed in (path, self.home):
+            original = changed.read_bytes()
+            changed.write_bytes(original + b"\n")
+            before = self.snapshot()
+            self.assertIn("changed since read", self.call(*args, *expected, data=data, code=2))
+            self.call(*args, *expected, *preview, data=data, code=2)
+            self.assertEqual(self.snapshot(), before)
+            changed.write_bytes(original)
+        self.call(*args, *expected, *preview, data=data)
+        self.call("--check")
+
+    def test_combined_tracking_cannot_omit_source_from_the_read_version(self):
+        (self.root / "mail.txt").write_text("ready\n", encoding="utf-8")
+        before = self.snapshot()
+        args = ("--update", "--with-record", "guide", "--track", "mail.txt#L1")
+        data = dict(self.progress, record=self.plan)
+        for version in ((), self.read_id("--resume")):
+            error = self.call(*args, *version, data=data, code=2)
+            self.assertIn("--resume --source PATH", error)
+            self.assertNotIn("Preview only", error)
+        self.assertEqual(self.snapshot(), before)
+        self.save(*args, *self.read_id("--resume", "--source", "mail.txt"), data=data)
+        self.call("--check")
+
+    def test_combined_draft_and_replacement_keep_original_limits_and_reasons(self):
+        self.save("--update", "--result", "survey", data=self.research())
+        revised = self.research()
+        revised["status"] = "修订汇总供内部使用。"
+        revised["result"].update(version="汇总第 3 版", replaces="汇总第 2 版", limits="范围有变。")
+        revised["record"] = dict(self.plan, delivery="draft")
+        self.save("--update", "--with-record", "guide", "--result", "survey", data=revised)
+        self.assertIn("范围有变", self.call("--brief"))
+        self.assertIn("不能作排名", self.call("--find", "已取代"))
+        self.assertIn("尚未确认展示", self.call("--resume"))
+        self.call("--feedback", "guide", data=self.reply, code=2)
+        self.save("--update", "--with-record", "guide", data=dict(self.progress, record=self.plan))
+        self.assertIn("减少排队", self.call("--discussion", "guide"))
+        self.call("--check")
 
     def test_reusable_result_targets_zero_one_and_all_sources(self):
         cards = [f"raw-{n}.txt" for n in range(1, 101)]

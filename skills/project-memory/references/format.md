@@ -42,7 +42,8 @@ Only reference IDs that exist. Run `--timeline` for chronological review and `--
 | Option | Scope |
 | --- | --- |
 | No option | Current summary and available keys |
-| `--resume` | Current handoff with saved inbox positions, the latest reply per point on the latest shown version, and result scopes and limits. Optional `--area KEY` selects one task page. No external sources are opened |
+| `--resume` | Current handoff with counts in the managed sections, saved inbox positions, latest replies per point on the latest shown version, and result scopes and limits. Optional `--area KEY` selects one task page. By default no external sources are opened |
+| `--resume --source notes/log.md` | Also check one explicitly permitted local inbox. Start at line 1 if unregistered, otherwise verify the recorded prefix and show only new lines. Does not advance the checkpoint |
 | `--inspect` | Known memory markers and assistant guides. Does not invoke the project's alias or any project scripts |
 | `--area docs` | Summary plus the docs handoff |
 | `--all` | All current handoffs in this project |
@@ -54,12 +55,13 @@ Only reference IDs that exist. Run `--timeline` for chronological review and `--
 | `--decide ID --point N` | Separately record an explicit decision tied to one acceptance, matching the actor and event date |
 | `--progress` | Append only new status and evidence with dated history on a standard six-field summary |
 | `--update --result ID` | Preview a summary change and a result together. Replacements require the exact prior version |
+| `--update --with-record ID` | Include a presentation in the same direct summary update. Put the usual `--record` object under `record`. Can combine with `--result` and `--track` on the same page. With `--track`, the matching inbox read version is required. Keeps a separate presentation history entry |
 | `--track notes/log.md#L5` | Include the last reviewed line in a direct `--update` or `--progress` |
 | `--changes notes/log.md` | Verify the recorded prefix and show only appended lines in a named local file. Never advances the checkpoint |
 | `--excerpt notes/trips.md#L3` | Return a permitted local source excerpt. Repeat to combine ranges and files |
 | `--find "D001"` | Matching current, history, decision and other project text blocks, ignoring case |
 | `--update` | Preview one page update from JSON on stdin. Supply the same input and add `--apply --expect ID` for an authorized write |
-| `--expected-version ID` | Optional check for changes since the initial read. For a direct edit of an existing handoff, pass the same read version at preview and application |
+| `--expected-version ID` | Check for changes since the initial read. Pass the same read version at preview and application. Required for `--with-record` together with `--track`, optional for other direct edits |
 | `--withdraw ID` | Preview changes to the overview and an accepted v1 decision together. See [the workflow guide](usage.md) |
 | `--timeline --source minutes.md` | Chronological decision records, missing reciprocal links on withdrawn or superseded choices, and source dates with no separate decision |
 | `--review --source deliveries.md` | Current claims and waiting items, with page line numbers and possible matching source locations |
@@ -69,11 +71,13 @@ Only reference IDs that exist. Run `--timeline` for chronological review and `--
 
 `--find`, `--review` and `--check` take `--area` to restrict the memory pages to the overview, selected area and shared decisions. `--timeline` covers shared decisions. The overview's own links are still checked for existence during `--check`. Exit codes are 0 for success including review cues, 1 for no search match and 2 for invalid input or a failed structural check.
 
-The extra notes in `--resume` are limited to 1,600 characters. Long entries are omitted as a whole with a partial-summary notice. Look up the specific point or result when needed. When a point has no recorded reply, its status is unknown. A reply accepting a proposal can remain in the history after a withdrawal. Check the current decision and authorization before acting. A saved line number shows the last reviewed position. Use `--changes` to check for new material.
+The managed section summary in `--resume` is limited to 1,600 characters. Zero counts refer only to registered entries on the selected page. Long entries are omitted as a whole with a partial-summary notice. Look up the specific point or result when needed. When a point has no recorded reply, its status is unknown. A reply accepting a proposal can remain in the history after a withdrawal. Check the current decision and authorization before acting. Carry applicable limits into the deliverable itself. Handoff reads with `--resume`, `--brief`, `--discussion` and `--changes` include separate Restrictions or Constraints sections on the selected pages.
+
+A saved line number shows the last reviewed position. For current replies check the relevant permitted log first. The inbox output is separate from the summary and limited to 300 lines and about 24,000 characters. Both inbox reads validate the whole file. If earlier lines changed, recheck the affected source. If output is partial, read the remaining relevant ranges with `--excerpt` before drawing conclusions. Track only the last consecutive line actually reviewed. An unchanged file alone cannot prove that no one replied elsewhere.
 
 ### Checking a read before an edit
 
-Keep the complete read version from the first relevant read. A `p` version from `--resume`, `--discussion` or `--brief` without `--all` covers the bytes of the overview and any selected task page. An `i` version from `--changes` also covers the entire selected inbox. Use it with `--track` on that same file. Both versions include the project location, helper version and available Git branch and commit context. Unread files, including a separate decision log, fall outside this initial check.
+Keep the complete read version from the first relevant read. A `p` version from plain `--resume`, `--discussion` or `--brief` without `--all` covers the bytes of the overview and any selected task page. An `i` version from `--changes` or `--resume --source` also covers the entire selected inbox. Use it with `--track` on that same file. Both versions include the project location, helper version and available Git branch and commit context. Unread files, including a separate decision log, fall outside this initial check.
 
 With `--expected-version ID`, a mismatch stops the edit before a preview is issued. Review the changed material and revise the proposed update. Omitting this optional parameter skips the initial check. The preview still has its own required ID for `--apply --expect ID`. This second check covers the proposed changes and their dependencies, including a decision log when used. Retain the read version if supplied at preview. Neither ID establishes permission or verifies the meaning of a change. Initial setup and the separate `--request` / `--proposal` workflow do not accept read versions.
 
