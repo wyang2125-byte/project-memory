@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Memory · 项目接手"
+  short_description: "接着上一版方案讨论，沿用已有成果继续交付，按授权维护进度与决定"
+  default_prompt: "用 $project-memory 接着上次的方案和反馈，保留已确认的部分，给我一版修订稿。"

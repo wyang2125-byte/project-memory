@@ -4,7 +4,7 @@
 
 **Pick up cleanly · Reuse what works · Edit precisely**
 
-[简体中文](README.zh-CN.md) · [Download the dev.9 Skill](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287) · [Documentation (Chinese)](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md) · [MIT License](LICENSE)
+[简体中文](README.zh-CN.md) · [Quick install](#step-1-download-and-install) · [Documentation (Chinese)](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md) · [MIT License](LICENSE)
 
 ## 1. Why We Built This
 
@@ -149,44 +149,61 @@ Even if you only use one AI, project memory lets you open a clean thread, switch
 
 ### Option 1 · Install the Skill (Recommended)
 
-You can install the current development build, **`0.4.0-dev.9`**, in your project for **Codex**, **Claude Code**, or **Google Antigravity**.
+The current development build, **`0.4.0-dev.9`**, supports **Codex, Claude Code, and Antigravity**.
 
 #### Step 1. Download and install
 
-[Download the Project Memory Skill](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287) and unzip it. Open a terminal in the extracted folder. You’ll need Python 3.9 or later.
+Open a terminal **in your project folder** and run the command below. You’ll need [Node.js](https://nodejs.org/) 22.20 or later and Git.
 
-Replace `../my-project` with the path to your existing project. Run **one** of the following commands to preview what the installer will add.
+```sh
+npx skills add wyang2125-byte/project-memory
+```
 
-```bash
+1. If prompted, let `npx` download `skills`. Choose **Project** to install in the current folder.
+2. **Universal** covers Codex and Antigravity. If you use Claude Code, make sure **Claude Code** is also selected. Press Space to toggle a selection and Enter to confirm.
+3. If asked for an installation method, choose **Symlink**. Review the location and confirm. You can skip any offers to install other skills.
+
+If you already have a skill named `project-memory`, check its location and version first to avoid overwriting local changes. The bundled scripts require Python 3.9 or later.
+
+<details>
+<summary>Install manually or pin dev.9</summary>
+
+[Download the dev.9 archive](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287), unzip it, and open a terminal in the extracted folder. Replace `../my-project` with the path to your existing project and run one command to preview the installation.
+
+```sh
 # Codex
 python3 -B skills/project-memory/scripts/install.py --client codex --root "../my-project" --guide
 
 # Claude Code
 python3 -B skills/project-memory/scripts/install.py --client claude --root "../my-project"
 
-# Google Antigravity
+# Antigravity
 python3 -B skills/project-memory/scripts/install.py --client codex --root "../my-project" --skill-only
 ```
 
-**Using Antigravity?** Antigravity and Codex share the same project skill directory, `.agents/skills/`. In dev.9, `--client codex` selects that directory and `--skill-only` leaves your project instructions alone. If you already have Project Memory in the project or in Antigravity’s global skills, check the location and version. You only need one copy of the same build.
+Review the preview. Append `--apply --expect` and the preview ID shown by the installer to your original command, then run it again.
 
-Review the files and paths in the preview. To install, append `--apply --expect` and the preview ID shown by the installer to your original command, then run it again.
+The quick install records the version in `skills-lock.json`. The manual installer can also add a project guide for Codex or a project rule for Claude Code. Codex and Antigravity share `.agents/skills/`, so one copy per project serves both. See the [installation guide (Chinese)](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目).
 
-[Read the full installation guide (Chinese)](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目)
+</details>
 
 #### Step 2. Initialize your project memory
 
-Open a new chat in your project and ask your AI for a preview.
+Start a new chat in your project. Type the command for your client, followed by your request.
 
-> Use Project Memory to review the current project files and progress, and draft a project memory preview for me first.
+| Client | Command |
+| --- | --- |
+| Codex | `$project-memory` |
+| Claude Code | `/project-memory` |
+| Antigravity CLI | `/project-memory` |
 
-Once the preview looks right, give it permission to save. If your project already has a `MEMORY.md`, you can pick up where you left off.
+> Review the project files and our progress so far. Show me a draft of the project memory before saving it.
 
-If your assistant doesn’t select the Skill automatically, enter `$project-memory` in Codex or `/project-memory` in Claude Code or the Antigravity CLI, followed by your request.
+Once the preview looks right, give your assistant permission to save it. If your project already has a `MEMORY.md`, you can pick up where you left off.
 
-We tested the Skill in Antigravity CLI 1.6.4 with the [fictional Tides exhibition](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/MEMORY.md) included in the download. To try it, copy `examples/skill/exhibition/` to a separate folder, use that folder as the target in step 1 and open it in Antigravity.
+Want to try it first? Copy the entire [fictional Tides exhibition folder](https://github.com/wyang2125-byte/project-memory/tree/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition) out of the archive, run step 1 in that folder, and ask your assistant a question.
 
-> /project-memory What was the second point in the draft we showed the curator? Why did we suggest it?
+> What was the second point in the draft we showed the curator? Why did we suggest it?
 
 #### Step 3. Work as you normally would
 

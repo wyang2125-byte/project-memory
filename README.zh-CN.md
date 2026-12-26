@@ -4,7 +4,7 @@
 
 **接得住 · 用得上 · 改得准**
 
-[English](README.md) · [下载 dev.9 Skill 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287) · [查看使用文档](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md) · [MIT 许可](LICENSE)
+[English](README.md) · [快速安装](#第一步下载安装) · [查看使用文档](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md) · [MIT 许可](LICENSE)
 
 ## 一、设计初衷
 
@@ -163,13 +163,26 @@ Orca、Multica 等平台可以负责智能体的运行和任务调度，Project 
 
 ### 方式一 · 安装 Skill（推荐）
 
-当前开发版为 **`0.4.0-dev.9`**。以下步骤适用于 Codex、Claude Code 和 Google Antigravity（反重力）。
+当前开发版 **`0.4.0-dev.9`** 支持 **Codex、Claude Code 和 Antigravity**。
 
 #### 第一步，下载安装
 
-[下载 Project Memory dev.9 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287)，解压后进入源码包根目录。需要 Python 3.9 或以上版本，无需安装第三方库。
+在**你的项目目录**打开终端，运行下面这条命令。需要 [Node.js](https://nodejs.org/) 22.20 或更高版本和 Git。
 
-将 `../my-project` 换成已有项目的路径，按你使用的工具**任选一条**命令预览安装。
+```sh
+npx skills add wyang2125-byte/project-memory
+```
+
+1. 首次运行时，按提示允许 `npx` 下载 `skills`。安装范围选 **Project**。
+2. **Universal** 已包含 Codex 和 Antigravity。使用 Claude Code 时，确认 **Claude Code** 也已勾选。按空格切换，回车确认。
+3. 安装方式可选推荐的 **Symlink**。核对安装位置后确认即可。若提示安装其他技能，可以跳过。
+
+如果已经装过同名技能，先核对版本和路径，避免覆盖本地修改。使用随附脚本需要 Python 3.9 或更高版本。
+
+<details>
+<summary>手动安装或固定使用 dev.9</summary>
+
+[下载 dev.9 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287)，解压后进入源码包根目录。将 `../my-project` 换成已有项目的路径，按客户端任选一条命令预览安装。
 
 ```sh
 # Codex
@@ -178,27 +191,33 @@ python3 -B skills/project-memory/scripts/install.py --client codex --root "../my
 # Claude Code
 python3 -B skills/project-memory/scripts/install.py --client claude --root "../my-project"
 
-# Google Antigravity（反重力）
+# Antigravity
 python3 -B skills/project-memory/scripts/install.py --client codex --root "../my-project" --skill-only
 ```
 
-**反重力用户请注意**，Antigravity 和 Codex 都能从项目的 `.agents/skills/` 目录加载 Skill。dev.9 用 `--client codex` 选择这个共享目录，`--skill-only` 只安装技能文件，不添加 Codex 项目指南。如果项目或反重力的全局技能中已有 `project-memory`，先核对加载位置和版本，无需重复安装同一版。
+核对预览后，将输出中的 `--apply --expect` 和预览编号追加到原命令末尾，再运行一次。
 
-核对预览中的文件和路径。确认后，把输出中的 `--apply --expect` 和预览编号一起追加到原命令末尾，再运行一次。已有同名技能或项目指南时，请先查看[安装与兼容说明](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目)。
+快捷安装会把版本信息记入 `skills-lock.json`。手动安装还可为 Codex 添加项目指南，为 Claude Code 添加项目规则。Codex 和 Antigravity 共用 `.agents/skills/`，同一项目只需安装一份。详见[安装与兼容说明](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目)。
+
+</details>
 
 #### 第二步，建立项目记忆
 
-在目标项目中新开一个对话，告诉 AI 你想先看一份预览。
+在项目里新开一个对话。输入下表中对应的命令，空一格，再写下你的请求。
 
-> 请根据当前项目的资料和工作进展，使用 Project Memory 建立一份项目记忆，先给我预览。
+| 客户端 | 调用方式 |
+| --- | --- |
+| Codex | `$project-memory` |
+| Claude Code | `/project-memory` |
+| Antigravity CLI | `/project-memory` |
+
+> 请根据当前项目的资料和工作进展，建立一份项目记忆，先给我预览。
 
 确认内容无误后，授权 AI 保存。已有 `MEMORY.md` 的项目可以直接接着工作。
 
-如果助手没有自动调用 Skill，可以在 Codex 中输入 `$project-memory`，在 Claude Code 或 Antigravity CLI 中输入 `/project-memory`，后面接你的请求。
+想先试试？把源码包中的[《潮汐展》示例](https://github.com/wyang2125-byte/project-memory/tree/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition)整个文件夹复制出来，在其中完成第一步，然后问 AI。
 
-我们在 Antigravity CLI 1.6.4 中用源码包里的[《潮汐展》虚构项目](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/MEMORY.md)验证了技能调用。想先体验一下，可以把 `examples/skill/exhibition/` 复制到独立文件夹，按第一步把 Skill 装到该文件夹，打开这个示例项目后提问。
-
-> /project-memory 给策展人看的第二点是什么？当时为什么提这一条？
+> 给策展人看的第二点是什么？当时为什么提这一条？
 
 #### 第三步，像往常一样工作
 
