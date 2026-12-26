@@ -12,10 +12,10 @@ AI is moving faster than ever.
 
 New, capable models keep arriving, each with its own strengths. Without even realizing it, many of us have started matching different models to different parts of our work.
 
-Here’s one way you might divide up the work on a research report.
+When putting together a research report, for example, your workflow might look something like this:
 
 | Model | Role |
-| --- | --- |
+|---|---|
 | DeepSeek | Gathering and organizing source material at low cost |
 | GPT | Data analysis, math, and structured reasoning |
 | Claude | Reading long documents and cross-checking conclusions |
@@ -25,7 +25,7 @@ Everyone has their own setup, and model strengths will keep shifting over time.
 
 With tools like Orca, Multica, and T3 making it easier to run multiple AI agents side by side, more and more people will coordinate several AIs across a single task—or an entire long-running project.
 
-We want to hand the right piece of work to the right AI at the right time.
+The goal is simple: hand the right piece of work to the right AI at the right time.
 
 In practice, though, that creates a frustrating bottleneck.
 
@@ -35,7 +35,7 @@ In practice, though, that creates a frustrating bottleneck.
 
 If you use AI for complex or long-running projects, these moments will probably feel familiar.
 
-### The longer you chat, the “dumber” it seems to get
+### The longer you chat, the "dumber" it seems to get
 
 At the start of a conversation, the AI is sharp, accurate, and genuinely helpful.
 
@@ -49,7 +49,7 @@ Yesterday, you spent hours with GPT researching, weighing options, and locking i
 
 Today, you want Claude to audit the findings and Gemini to polish the draft.
 
-Before either of them can help, you find yourself answering the same questions all over again.
+Before either of them can help, you have to explain the whole project all over again:
 
 - What are we trying to build or figure out?
 - What’s already done?
@@ -66,9 +66,9 @@ The previous AI already read through the files, crunched the numbers, and laid o
 
 You only asked the next AI to turn those findings into an outline—yet it reopens every file, re-runs the analysis from scratch, and comes back with a conflicting take.
 
-Or you say, “Revise the second point from the last version,” and it grabs the wrong draft—quietly rewriting sections you had already signed off on.
+Or you say, "Revise the second point from the last version," and it grabs the wrong draft—quietly rewriting sections you had already signed off on.
 
-All that rework burns time, attention, and tokens. Worse, even after paying for it twice, the output still isn’t what you asked for.
+All that rework burns time, attention, and tokens. Worse, even after paying for it twice, the output still isn't what you asked for.
 
 **You brought AI in to save time—only to spend your time helping AI remember what you already did.**
 
@@ -77,6 +77,8 @@ That’s why we built Project Memory.
 A single Skill won’t erase the differences between models or break past their context limits. What it *can* do is give your work a simple, portable memory layer—cutting down repetitive briefings and making handoffs between AIs feel natural.
 
 ## 3. How It Works
+
+The idea behind Project Memory is straightforward:
 
 **Keep the memory with the project.**
 
@@ -87,7 +89,7 @@ Whichever tool or model you open next, as long as it can read that memory, it ha
 ### What’s inside project memory?
 
 | Memory Layer | What It Tracks |
-| --- | --- |
+|---|---|
 | Project Memory | What we’re doing and what the end goal is |
 | Working Memory | What’s finished and where things currently stand |
 | Discussion Memory | Options explored so far and the feedback you’ve given |
@@ -102,21 +104,27 @@ Your AI organizes and updates these notes as the project evolves. You can read, 
 
 Bring in a new AI and it can immediately follow the thread—what’s been done, why decisions were made, what’s still open, and which version of the draft you’re talking about.
 
+You can simply say:
+
 > Pick up where we left off yesterday.
 
 #### Reuse what works
 
 Let past effort keep paying off. Completed research, verified numbers, and settled conclusions can be reused within their valid scope—only going back to raw sources when data changes, conflicts appear, or a claim needs fresh verification.
 
+You can simply say:
+
 > Based on our last round of research, draft an outline for an internal briefing.
 
 #### Edit precisely
 
-Keeping track of versions, past feedback, and the reasoning behind decisions helps your AI understand exactly what you want to change—and what to leave alone.
+By keeping track of versions, past feedback, and the reasoning behind decisions, your AI knows exactly what you want to change—and what to leave alone.
+
+You can simply say:
 
 > On the proposal from last time, update point #2 with what we just discussed and keep the rest unchanged.
 
-A new assistant can use your saved records to find the right draft and the discussion behind it. To edit the wording, it also needs access to that version of the draft.
+Even with a different assistant, it can locate the right draft and context from your saved records.
 
 ### A full handoff in action
 
@@ -130,9 +138,10 @@ A new assistant can use your saved records to find the right draft and the discu
       Gemini polishes the draft
                  ↓
       You review & give feedback
-```
 
-At every stage, each AI can read the same project memory and, with your permission, update it as the work progresses.
+````
+
+At every stage, each AI reads from the same project memory and—once you approve—updates it with new progress.
 
 Platforms like Orca and Multica handle running and scheduling agents. Project Memory helps those agents actually understand the project, inherit prior work, and carry it forward.
 
@@ -141,7 +150,7 @@ Even if you only use one AI, project memory lets you open a clean thread, switch
 ### Why Markdown?
 
 - **Simple.** Plain text files—no database, no background server, no setup overhead.
-- **Transparent.** You can see what the AI has saved in your project memory and fix anything that looks off.
+- **Transparent.** You can see everything the AI remembers and fix anything that looks off.
 - **Portable.** Move between devices, tools, or models, and your memory moves with the folder.
 - **Yours.** You control the files—what gets saved and when it gets updated is always up to you.
 
