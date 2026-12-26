@@ -1,48 +1,175 @@
 # Project Memory · 项目记忆
 
-[English](README.md) · [下载 dev.9 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287) · [查看 Skill](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/SKILL.md) · [MIT 许可](LICENSE)
+**让不同的 AI 各展所长，让每一次交接都更轻松。**
 
-**换一个 AI，接着上次的工作继续。**
+**接得住 · 用得上 · 改得准**
 
-Project Memory 是一款用于长期项目的 AI Skill。经你授权，Codex 或 Claude Code 可以把工作进度、决定和理由保存在你自己的 Markdown 文件里。换助手、换模型，或长对话被压缩后，助手可以从项目的 `MEMORY.md` 接手，沿用已有成果。
+[English](README.md) · [下载 dev.9 Skill 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287) · [查看使用文档](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md) · [MIT 许可](LICENSE)
 
-> **当前开发版 `0.4.0-dev.9`** · Skill 和安装脚本在 [`dev/v0.4` 分支](https://github.com/wyang2125-byte/project-memory/tree/dev/v0.4)。上方下载链接固定到 dev.9，方便不同助手使用同一版本。
+## 一、设计初衷
 
-## 换了助手，“第二点”还是原来那一条吗？
+AI 正在以前所未有的速度发展。
 
-> 上次给策展人看的第二点是什么？当时为什么提这一条？
+越来越多优秀的模型涌现出来，每个模型都有自己擅长的领域。我们也逐渐习惯了根据不同的工作内容，选择不同的 AI。
 
-在虚构的[《潮汐展》导览项目](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/MEMORY.md)中，策展人看过的第一稿把**在西厅增设问询台**列为第二点，方便初次到访的参观者找路。后来团队把这条提到了内部稿的第一位。按展示稿记录的顺序，换个助手也能找到你问的那一条。
+比如，完成一份研究报告时，你可能会这样分工。
 
-你又问“试走的人都回复了吗？”这次要查[现场记录](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/notes/walk.md)。上次交接时还在等乙的消息。后来乙回信了，但只走过西厅。**两人都已回复，东厅到西厅的路线仍待核实。**
-
-## 用在自己的项目里
-
-| 你可以直接说 | 助手如何接手 |
+| AI 模型 | 负责的工作 |
 | --- | --- |
-| “接着上次的调研，给我一份内部提纲。” | 沿用已有结论，保留样本范围和使用限制。数字矛盾或提出新论断时，再查对应原件。 |
-| “只改第二点，其他照旧。” | 找到你看过的那版原文，按原编号修改。缺少原句时指出缺口。 |
-| “这个解释先记下来，暂时别写进结论。” | 单独记下新观点，注明它依据的是哪一版材料，保留原有研究结论。 |
-| “今天先到这里，保存进展。” | 在授权范围内更新交接，保留决定、理由和未完成事项。写入前用脚本检查版本和变更。 |
+| DeepSeek | 批量整理基础资料，控制调研成本 |
+| GPT | 数据分析、数学计算与逻辑推理 |
+| Claude | 阅读长篇文献，交叉验证研究结论 |
+| Gemini | 优化文章结构，润色文字表达 |
 
-项目记忆和原稿由你保管。换设备或平台时，让新助手能读取最新交接和任务所需的材料，并保留相对路径。Skill 默认只读，保存需要你的授权和文件写入权限。建议在完成重要工作时让助手更新交接。关掉对话不会自动保存进度。
+当然，每个人都有自己的使用习惯，模型的能力也在不断变化。
 
-## 试用 dev.9
+随着 Orca、Multica、T3 等工具的出现，管理和使用多个 AI 智能体变得更加方便。我们相信，未来会有越来越多的人选择让多个 AI 协同完成一个课题、一项任务，甚至一个长期项目。
 
-### 先看示例
+我们希望在合适的时候，把合适的工作交给合适的 AI。
 
-[下载源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287)，解压后在仓库根目录运行以下命令。需要 Python 3.9 或以上版本，无需安装第三方库。示例使用虚构材料，命令只读本地文件。
+但在实际使用过程中，一个非常影响工作体验的问题也随之出现了。
 
-```sh
-python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --discussion guide-1 --point 2
-python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --changes notes/walk.md
+**AI 可以分工，工作该怎么交接？**
+
+## 二、痛点场景
+
+如果你经常使用 AI 完成复杂或长期的工作，或许对下面这些场景并不陌生。
+
+### 聊得越久，AI 好像越“笨”了
+
+刚开始对话时，AI 思路清晰，回答准确，甚至能给你带来不少惊喜。
+
+随着对话越来越长，它开始忘记之前的要求，混淆已经确认的结论，反复提出早已被否决的方案。
+
+受上下文长度和压缩机制的影响，即使始终使用同一个模型，工作也可能接不上。
+
+你想开一个新窗口，又舍不得之前积累的讨论成果。
+
+### 换了一个 AI，一切又得从头讲起
+
+昨天，你和 GPT 花了几个小时完成调研，讨论了几个方案，最终确定了研究方向。
+
+今天，你想让 Claude 接手，检查研究结论，再交给 Gemini 润色成文。
+
+于是，你又得重新整理一遍。
+
+- 这个项目是做什么的？
+- 目前已经完成了哪些工作？
+- 哪些资料查过了，哪些结论可以直接使用？
+- 当初为什么选择这个方案？
+- 哪些想法已经被否决了？
+- 接下来应该做什么？
+
+每换一次助手，都可能重复一次这样的过程。
+
+即使没有更换助手，仅仅切换模型、调整思考强度，也可能需要重新解释和确认。
+
+### 明明已经做过的工作，又做了一遍
+
+前一个 AI 已经查阅了大量资料，完成了数据整理和分析。
+
+你只想让下一个 AI 根据已有成果写一份提纲，它却重新打开所有资料，从头开始分析，甚至得出了与之前不同的结论。
+
+又或者，你只说了一句“把上一版的第二点修改一下”，它却找错了版本，顺手把其他已经确认的内容也改了。
+
+这些重复劳动消耗着我们的时间、精力和 Token，也意味着额外的使用成本。
+
+更令人头疼的是，花费了这些成本，最终的结果还未必符合预期。
+
+**原本是为了让 AI 帮我们提高效率，最后我们却花了大量时间，帮助 AI 回忆之前做过什么。**
+
+这就是我们开发 Project Memory 的原因。
+
+我们知道，一个 Skill 无法消除模型之间的能力差异，也无法突破模型本身的上下文限制。
+
+但我们希望通过一种简单、通用的项目记忆机制，尽可能减少这些重复劳动，让 AI 之间的工作交接变得更加自然。
+
+## 三、设计原理
+
+Project Memory 的设计思路很简单。
+
+**让记忆跟着项目走。**
+
+我们为每个项目建立一份独立的项目记忆，由 AI 在用户授权下维护，并以普通的 Markdown 文件保存在项目目录中。
+
+无论你使用哪个 AI 工具、切换到哪个模型，只要它能够读取这份项目记忆，就有了继续工作的基础。
+
+### 这份记忆里有什么？
+
+| 记忆类型 | 记录的内容 |
+| --- | --- |
+| 项目记忆 | 我们要做什么，最终希望达到什么目标 |
+| 工作记忆 | 已经完成了什么，目前进展到哪里 |
+| 讨论记忆 | 之前讨论过哪些方案，你提出过哪些修改意见 |
+| 决策记忆 | 最终做出了什么选择，当初为什么这样决定 |
+| 知识记忆 | 哪些研究成果可以复用，积累了哪些经验和教训 |
+
+这些内容由 AI 根据项目需要进行整理和维护，用户可以随时查看、纠正和迁移。
+
+### 我们希望做到三件事
+
+#### 接得住
+
+换一个 AI，新助手依然能够了解项目的来龙去脉。
+
+它知道之前做过什么、为什么这样做、哪些事情还没有完成，也能理解你正在讨论的是哪一版方案。
+
+> 接着昨天的工作继续。
+
+#### 用得上
+
+让过去投入的时间和精力，在后续工作中继续产生价值。
+
+已经完成的调研、验证过的数据、形成的结论，都可以在适用范围内直接复用。遇到数据变化、结论冲突或需要进一步验证的情况，再查阅相应的原始资料。
+
+> 根据上次的调研结果，帮我整理一份内部汇报提纲。
+
+#### 改得准
+
+保留不同版本的成果、修改意见和决策依据，让 AI 能够理解你究竟想修改什么，又有哪些内容需要保留。
+
+> 上次给我看的方案，第二点按刚才讨论的思路修改，其他内容保持不变。
+
+即使换了一个助手，也可以根据保存的版本和讨论记录找到对应内容。逐字改稿时，还需要能读到那一版的原文。
+
+### 一次完整的工作交接
+
+```text
+       DeepSeek 整理资料
+               ↓
+         GPT 分析与推理
+               ↓
+        Claude 核验结论
+               ↓
+        Gemini 润色成文
+               ↓
+         用户审阅与反馈
 ```
 
-第一条查展示稿的第二点和理由。第二条查上次交接之后新收到的反馈。
+在每一个工作阶段，参与协作的 AI 都可以读取同一份项目记忆，并在获得授权后更新工作进展。
 
-### 安装到一个项目
+Orca、Multica 等平台可以负责智能体的运行和任务调度，Project Memory 则负责帮助参与其中的智能体理解项目、继承成果、延续工作。
 
-在同一目录中，把 `../my-project` 换成已有项目的路径，按客户端任选一条预览安装。
+即使你只使用一个 AI，也可以在新开对话、切换模型或长期中断后，通过项目记忆继续之前的工作。
+
+### 为什么选择 Markdown？
+
+- **简单**。普通文本文件，无需额外搭建数据库或后台服务。
+- **透明**。AI 记住了什么，你可以直接查看和修改。
+- **便携**。更换设备、工具或模型时，可以随项目一起迁移。
+- **自主**。项目记忆由你保管，保存什么、什么时候更新，由你决定。
+
+## 四、使用方法
+
+### 方式一 · 安装 Skill（推荐）
+
+当前开发版为 **`0.4.0-dev.9`**。以下步骤适用于 Codex、Claude Code 和 Google Antigravity（反重力）。
+
+#### 第一步，下载安装
+
+[下载 Project Memory dev.9 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287)，解压后进入源码包根目录。需要 Python 3.9 或以上版本，无需安装第三方库。
+
+将 `../my-project` 换成已有项目的路径，按你使用的工具**任选一条**命令预览安装。
 
 ```sh
 # Codex
@@ -50,16 +177,63 @@ python3 -B skills/project-memory/scripts/install.py --client codex --root "../my
 
 # Claude Code
 python3 -B skills/project-memory/scripts/install.py --client claude --root "../my-project"
+
+# Google Antigravity（反重力）
+python3 -B skills/project-memory/scripts/install.py --client codex --root "../my-project" --skill-only
 ```
 
-1. 核对预览中的目录和文件。确认后，在原命令末尾追加输出中的 `--apply --expect` 和预览编号，再运行一次。已有同名技能或项目指南时，先看[安装与兼容说明](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目)。
-2. 在目标项目中新开对话。首次使用可以说“根据目前的项目资料，先给我一份交接预览，暂不保存”。核对后再让助手保存。已有项目记忆时，直接说“接着上次的工作继续”。
-3. 自动调用取决于客户端和模型。需要时，在 Codex 中用 `$project-memory`，在 Claude Code 中用 `/project-memory`。
+**反重力用户请注意**，Antigravity 和 Codex 都能从项目的 `.agents/skills/` 目录加载 Skill。dev.9 用 `--client codex` 选择这个共享目录，`--skill-only` 只安装技能文件，不添加 Codex 项目指南。如果项目或反重力的全局技能中已有 `project-memory`，先核对加载位置和版本，无需重复安装同一版。
 
-**保存前**，请核对原稿版本、发言人、日期对应的事件和授权范围。脚本可以检查结构和版本，事实判断仍需要人来把关。请勿把私人项目记忆或敏感材料上传到本公开仓库。
+核对预览中的文件和路径。确认后，把输出中的 `--apply --expect` 和预览编号一起追加到原命令末尾，再运行一次。已有同名技能或项目指南时，请先查看[安装与兼容说明](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目)。
 
-## 普通聊天与其他资料
+#### 第二步，建立项目记忆
 
-没有文件工具也可以使用[中文提示词 v0.3](prompts/zh-CN.md)。把[《第一次看星星》示例](examples/zh-CN/MEMORY.md)贴进新对话，问“为什么推迟发布？”使用自己的资料时，请手动保存更新后的 Markdown。
+在目标项目中新开一个对话，告诉 AI 你想先看一份预览。
 
-[命令与写回格式](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/usage.md) · [核验方法（英文）](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [发布前回归测试](tests/regression/README.md)
+> 请根据当前项目的资料和工作进展，使用 Project Memory 建立一份项目记忆，先给我预览。
+
+确认内容无误后，授权 AI 保存。已有 `MEMORY.md` 的项目可以直接接着工作。
+
+如果助手没有自动调用 Skill，可以在 Codex 中输入 `$project-memory`，在 Claude Code 或 Antigravity CLI 中输入 `/project-memory`，后面接你的请求。
+
+我们在 Antigravity CLI 1.6.4 中用源码包里的[《潮汐展》虚构项目](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/MEMORY.md)验证了技能调用。想先体验一下，可以把 `examples/skill/exhibition/` 复制到独立文件夹，按第一步把 Skill 装到该文件夹，打开这个示例项目后提问。
+
+> /project-memory 给策展人看的第二点是什么？当时为什么提这一条？
+
+#### 第三步，像往常一样工作
+
+你可以正常地与 AI 讨论、调研、写作、修改方案和做决定。在完成重要工作或形成新的决定时，让 AI 更新项目记忆。
+
+> 今天的方案已经确定了，把最终决定和选择这个方案的原因记录下来。
+
+#### 第四步，换一个 AI 继续工作
+
+让新的助手能够访问同一份项目记忆和必要的工作资料。如果换了设备或平台，请一起带上需要的原稿和记录，保留它们的相对路径。
+
+> 读取项目记忆，接着上次的工作继续。
+
+就是这么简单。
+
+### 方式二 · 直接使用提示词
+
+如果你主要通过网页或 App 使用 AI，也可以使用我们提供的提示词版本。
+
+[中文提示词 v0.3](prompts/zh-CN.md) · [English prompt](prompts/en.md)
+
+将提示词发送给 AI，让它整理项目记忆。手动保存整理好的 Markdown，下次开启新对话时，将这份记忆和必要的资料提供给新的 AI，即可继续之前的工作。
+
+### 使用须知
+
+- Skill 默认只读，更新记忆需要你的授权和相应的文件写入权限。
+- 关闭对话不会自动保存工作进展。
+- 自动调用能力取决于客户端与模型。
+- 项目记忆可以帮助减少重复工作，实际效果和 Token 消耗因任务而异。
+- 重要事实和关键决定仍需人工核验。请勿把私人项目记忆或敏感材料上传到本公开仓库。
+
+[命令与写回格式](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/usage.md) · [核验方法](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [发布前回归测试](tests/regression/README.md)
+
+---
+
+**AI 在不断进化，我们也会不断更换更适合自己的工具。**
+
+**希望每一次更换，都能站在过去工作的基础上，继续向前。**
