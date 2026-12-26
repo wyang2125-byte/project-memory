@@ -2,6 +2,17 @@
 
 从指定项目根目录的 `MEMORY.md` 开始。安装目录只提供操作方法。没有文件工具时，把同一份 Markdown 交给新助手，保留原来的维护说明。使用脚本时，以下选项接在 `python3 -B "<skill-dir>/scripts/project_memory.py" --root "<project>"` 之后。
 
+## 升级项目内的 Skill
+
+以下命令在目标项目根目录单独运行。只升级技能无需读取项目记忆正文。
+
+1. 核对实际加载的 `SKILL.md` 版本、路径与 `skills-lock.json` 中的 `project-memory`。快捷安装应来自 GitHub 的 `wyang2125-byte/project-memory`，跟随默认分支。手动、固定版本、全局、其他来源或多份不同副本先说明现状，不改来源或范围。
+2. 用 `npx skills check -p project-memory --json` 查项目内这一项。返回码 1 也可能表示有更新。仅在结果为该项目的 `outdated`、无 `modified` 且来源相符时继续。若技能目录有本地修改、私有资料、异常链接，或缺件、检查失败，保留原状并说明原因。可用结果中的 `compareUrl` 或 [Releases](https://github.com/wyang2125-byte/project-memory/releases) 核对变化。仅检查时到此为止。
+3. 未获明确升级许可，先说明影响范围并等确认。已获许可时复核来源与本地状态仍相符，再执行 `npx skills update -p project-memory`。保留 CLI 的安全提示。不要批量更新、重建记忆或改动其他项目。更新只涉及本技能安装目录、相关链接及锁文件。
+4. 读回实际安装路径的版本和锁文件，再次检查应为 `up_to_date`，核对原有项目记忆、原稿和指南未变。失败或结果不一致时报告具体状态，不擅自覆盖或重装。提示新开会话加载新版，当前会话可能仍使用旧说明。
+
+**轻量提醒**　从 dev.10 起，独立的 `scripts/update_notice.py` 只向 GitHub 请求本仓库 main 的公开技能声明。它只比较版本号，不发送项目内容、路径或本机版本，不运行安装命令。每个本机用户、每个已安装版本共用一份时间戳，七天内不重复检查。设置环境变量 `PROJECT_MEMORY_UPDATE_CHECK=0` 可关闭提醒。手动检查仍可用。记忆脚本本身继续离线工作。
+
 ## 同页一次登记
 
 已有交接，同时获准保存新方案、成果和收件位置时，直接用 `--update --with-record plan-1 --result summary --track 'notes/log.md#L4' --expected-version 读取版本` 预览。键名、路径和行号换成实际值。用标准输入或 `--data` 给一个 JSON 对象。以下内容仅示范格式。

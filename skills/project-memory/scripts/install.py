@@ -13,6 +13,7 @@ SOURCE = Path(__file__).resolve().parents[1]
 NAME = "project-memory"
 ALIAS = "project-memory-v04"
 FILES = ("SKILL.md", "agents/openai.yaml", "scripts/project_memory.py", "scripts/install.py",
+         "scripts/update_notice.py",
          "references/design.md", "references/format.md", "references/usage.md",
          "references/verification.md")
 CLIENTS = {"codex": (".agents", "AGENTS.md"), "claude": (".claude", "CLAUDE.md")}

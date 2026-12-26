@@ -163,7 +163,7 @@ Orca、Multica 等平台可以负责智能体的运行和任务调度，Project 
 
 ### 方式一 · 安装 Skill（推荐）
 
-当前开发版 **`0.4.0-dev.9`** 支持 **Codex、Claude Code 和 Antigravity**。
+当前开发版 **`0.4.0-dev.10`** 支持 **Codex、Claude Code 和 Antigravity**。
 
 #### 第一步，下载安装
 
@@ -182,7 +182,7 @@ npx skills add wyang2125-byte/project-memory
 <details>
 <summary>手动安装或固定使用 dev.9</summary>
 
-[下载 dev.9 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287)，解压后进入源码包根目录。将 `../my-project` 换成已有项目的路径，按客户端任选一条命令预览安装。
+下载[当前源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/refs/heads/main)或[固定的 dev.9 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287)，解压后进入源码包根目录。将 `../my-project` 换成已有项目的路径，按客户端任选一条命令预览安装。
 
 ```sh
 # Codex
@@ -215,7 +215,7 @@ python3 -B skills/project-memory/scripts/install.py --client codex --root "../my
 
 确认内容无误后，授权 AI 保存。已有 `MEMORY.md` 的项目可以直接接着工作。
 
-想先试试？把源码包中的[《潮汐展》示例](https://github.com/wyang2125-byte/project-memory/tree/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition)整个文件夹复制出来，在其中完成第一步，然后问 AI。
+想先试试？把 dev.9 源码包中的[《潮汐展》示例](https://github.com/wyang2125-byte/project-memory/tree/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition)整个文件夹复制出来，在其中完成第一步，然后问 AI。
 
 > 给策展人看的第二点是什么？当时为什么提这一条？
 
@@ -233,6 +233,35 @@ python3 -B skills/project-memory/scripts/install.py --client codex --root "../my
 
 就是这么简单。
 
+#### 以后怎么升级？
+
+在 GitHub 仓库选择 **Watch → Custom → Releases**，就能订阅[版本公告](https://github.com/wyang2125-byte/project-memory/releases)。**是否升级由你决定。**
+
+通过快捷命令安装的 dev.9 需要先主动升级一次。从 dev.10 起，助手可以在接手时提醒你有新版。你也可以随时让助手帮你检查。
+
+> 检查一下这个项目的 Project Memory 有没有新版。先告诉我有哪些变化，等我确认再升级。
+
+<details>
+<summary>终端命令和提醒设置</summary>
+
+在项目目录中检查更新。
+
+```sh
+npx skills check -p project-memory
+```
+
+若提示技能有本地改动，请先核对并备份。确认要升级时，只更新当前项目的 Project Memory。
+
+```sh
+npx skills update -p project-memory
+```
+
+新开对话即可加载新版，无需重建项目记忆。手动安装、全局安装和固定版本需分别核对来源。
+
+提醒需要客户端允许执行命令、联网和写入用户缓存。同一用户、同一版本每七天最多检查一次，不上传项目资料。设置环境变量 `PROJECT_MEMORY_UPDATE_CHECK=0` 可关闭提醒。[查看升级步骤](skills/project-memory/references/usage.md#升级项目内的-skill)
+
+</details>
+
 ### 方式二 · 直接使用提示词
 
 如果你主要通过网页或 App 使用 AI，也可以使用我们提供的提示词版本。
@@ -249,7 +278,7 @@ python3 -B skills/project-memory/scripts/install.py --client codex --root "../my
 - 项目记忆可以帮助减少重复工作，实际效果和 Token 消耗因任务而异。
 - 重要事实和关键决定仍需人工核验。请勿把私人项目记忆或敏感材料上传到本公开仓库。
 
-[命令与写回格式](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/usage.md) · [核验方法](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [发布前回归测试](tests/regression/README.md)
+[命令与写回格式](skills/project-memory/references/usage.md) · [核验方法](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [发布前回归测试](tests/regression/README.md)
 
 ---
 

@@ -158,7 +158,7 @@ Even if you only use one AI, project memory lets you open a clean thread, switch
 
 ### Option 1 · Install the Skill (Recommended)
 
-The current development build, **`0.4.0-dev.9`**, supports **Codex, Claude Code, and Antigravity**.
+The current development build, **`0.4.0-dev.10`**, supports **Codex, Claude Code, and Antigravity**.
 
 #### Step 1. Download and install
 
@@ -177,7 +177,7 @@ If you already have a skill named `project-memory`, check its location and versi
 <details>
 <summary>Install manually or pin dev.9</summary>
 
-[Download the dev.9 archive](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287), unzip it, and open a terminal in the extracted folder. Replace `../my-project` with the path to your existing project and run one command to preview the installation.
+Download the [current source](https://codeload.github.com/wyang2125-byte/project-memory/zip/refs/heads/main) or the [pinned dev.9 archive](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287). Unzip it and open a terminal in the extracted folder. Replace `../my-project` with the path to your existing project and run one command to preview the installation.
 
 ```sh
 # Codex
@@ -210,7 +210,7 @@ Start a new chat in your project. Type the command for your client, followed by 
 
 Once the preview looks right, give your assistant permission to save it. If your project already has a `MEMORY.md`, you can pick up where you left off.
 
-Want to try it first? Copy the entire [fictional Tides exhibition folder](https://github.com/wyang2125-byte/project-memory/tree/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition) out of the archive, run step 1 in that folder, and ask your assistant a question.
+Want to try it first? Copy the entire [fictional Tides exhibition folder](https://github.com/wyang2125-byte/project-memory/tree/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition) out of the dev.9 archive, run step 1 in that folder, and ask your assistant a question.
 
 > What was the second point in the draft we showed the curator? Why did we suggest it?
 
@@ -228,6 +228,35 @@ Give the next assistant access to the same project memory and any supporting fil
 
 That’s it.
 
+#### Keeping Project Memory up to date
+
+Choose **Watch → Custom → Releases** on GitHub to get [release announcements](https://github.com/wyang2125-byte/project-memory/releases). **You decide when to upgrade.**
+
+If you used the quick install for dev.9, you’ll need to start the first upgrade yourself. Starting with dev.10, your assistant can let you know about updates when you resume a project. You can also ask for a check at any time.
+
+> Check for updates to Project Memory in this project. Tell me what changed and wait for my approval before upgrading.
+
+<details>
+<summary>Terminal commands and reminder settings</summary>
+
+Check for updates from your project folder.
+
+```sh
+npx skills check -p project-memory
+```
+
+If the Skill has local changes, review and back them up first. When you’re ready, update just Project Memory in this project.
+
+```sh
+npx skills update -p project-memory
+```
+
+Start a new chat to load the new version. Keep your existing project memory. For manual, global, or pinned installations, check the original installation source first.
+
+Reminders require permission to run shell commands, access the network, and write to the user cache. The reminder checks the public version at most once a week per user and installed version. No project content is sent. Set `PROJECT_MEMORY_UPDATE_CHECK=0` to turn reminders off. [Upgrade instructions (Chinese)](skills/project-memory/references/usage.md#升级项目内的-skill)
+
+</details>
+
 ### Option 2 · Use the Prompt Directly
 
 If you mainly use AI in a browser or mobile app, you can use the standalone prompt.
@@ -244,7 +273,7 @@ Send the prompt to your AI to generate a structured project memory. Save the Mar
 - Project memory helps cut down rework, though actual time and token savings vary by task.
 - Important facts and key decisions still need human review. Keep private project records and sensitive material out of this public repository.
 
-[Command reference (Chinese)](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/usage.md) · [Evidence review](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [Pre-release regression tests](tests/regression/README.md)
+[Command reference (Chinese)](skills/project-memory/references/usage.md) · [Evidence review](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [Pre-release regression tests](tests/regression/README.md)
 
 ---
 

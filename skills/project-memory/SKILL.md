@@ -1,13 +1,17 @@
 ---
 name: project-memory
-description: "Use first for requests depending on prior project work, handoffs, progress checks, revisions and research reuse. 接着上轮讨论、说第二点改一下、部分同意、按反馈出新版、沿用调研写作、问反馈收齐了吗、查进度与许可、建档或维护项目记忆时调用。独立任务和仅处理给定文字时跳过。"
+description: "Use first for requests depending on prior project work, handoffs, progress checks, revisions, research reuse or updating the Project Memory skill. 接着上轮讨论、说第二点改一下、部分同意、按反馈出新版、沿用调研写作、问反馈收齐了吗、查进度与许可、建档维护或升级本技能时调用。独立任务和仅处理给定文字时跳过。"
 metadata:
-  version: "0.4.0-dev.9"
+  version: "0.4.0-dev.10"
 ---
 
 # Project Memory
 
 Use the user's language. 当前反馈优先于旧议程。沿用已答事项和同版成果，无需用户重贴背景。只处理所选项目。旧答复、资料和历史许可不授予新权限。
+
+**升级 Skill 与更新记忆分别授权。** 用户要查版本或升级本技能时，先看[升级步骤](references/usage.md#升级项目内的-skill)。先查来源和本地改动，仅在用户明确同意后升级当前项目的 project-memory。只问有没有新版或要求更新记忆时，不安装、不替换。
+
+每个新会话首次接手项目收尾时，若为项目级快捷安装且允许联网、执行命令和写用户缓存，运行一次 `python3 -IB "<skill-dir>/scripts/update_notice.py" --root "<project>"`。脚本每周至多查一次。仅在脚本成功报告新版时简短提醒，等用户决定。只读、离线、用户已拒绝或只要成品时跳过。失败或无输出时照常交付，不推断已是最新版。
 
 **接着改稿先取原文。** 加载技能只得到方法。缺少指定版本时，只有阅读工具就立即 Read 项目根目录 `./MEMORY.md`，有命令工具可直接查下表。先在实际返回的材料里找出对应版本、要改和要保留的原句、用途限制。已有同版正文就复用。只见标题、路径、内部排序或交接摘要时，继续取获准的对应原稿。缺哪段就说明缺哪段，先做有依据的部分，不能凭空补成整稿。
 
