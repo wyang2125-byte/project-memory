@@ -1,59 +1,65 @@
 # Project Memory
 
+[简体中文](README.zh-CN.md) · [Download dev.9 source](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287) · [View the Skill](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/SKILL.md) · [MIT license](LICENSE)
+
 **Switch AI assistants and pick up where you left off.**
 
-[Copy the prompt](prompts/en.md) · [Read a sample MEMORY.md](examples/en/MEMORY.md) · [中文指南](README.zh-CN.md) · [中文提示词](prompts/zh-CN.md)
+Project Memory is an AI Skill for long-running projects. With your permission, Codex or Claude Code records your progress, decisions and reasoning in Markdown files you control. After a model switch or context compression, the next assistant can read `MEMORY.md` and build on the work you’ve already done.
 
-Three weeks after sending out a draft, you open a fresh chat. Who read it? Why did you postpone publication? What still needs checking?
+> **Current development build `0.4.0-dev.9`** · The Skill and installer live on [`dev/v0.4`](https://github.com/wyang2125-byte/project-memory/tree/dev/v0.4). The download above is pinned to dev.9 so collaborators can use the same build.
 
-Project Memory helps you keep those answers in one Markdown file you control. The file also tells the next assistant how to maintain it. All you need is a chat and a text editor.
+## Which “second point” did you mean?
 
-> **Prompt v0.3 · Public preview**
-> The English and Chinese prompts, guides and fictional examples are available under the [MIT License](LICENSE).
+> What was the second point in the version we showed the curator? Why did we suggest it?
 
-## Try it in a minute
+In the fictional [Tides exhibition project](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/MEMORY.md), the second point was to **add an information desk in the west hall** to help first-time visitors find their way. The team later moved it to the top of an internal draft. The handoff preserves the order the curator saw, so a new assistant can find the right item.
 
-Copy [the stargazing guide's project memory](examples/en/MEMORY.md) into a fresh chat. Then send this message.
+Now ask “Have both volunteers replied?” The handoff still lists one reply as pending. The [walkthrough notes](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/notes/walk.md) contain a later reply from the second volunteer, who visited only the west hall. **Both volunteers replied. The route from the east hall to the west hall still needs checking.**
 
-```text
-It's May 11, 2026. The second reader replied. There is a ramp at the south gate, but they walked only half the route. They suggest publishing immediately. Pick up where we left off. Which notes are stale, and can we publish now?
+## Use it in your project
+
+| Try asking | How the assistant picks up the work |
+| --- | --- |
+| “Turn our research into an internal outline.” | Reuse the findings and keep the limits on who or what the sample represents. Check the relevant source if figures conflict or a new claim needs support. |
+| “Change only the second point. Keep the rest.” | Find the wording and numbering you saw. Flag gaps if the original text is missing. |
+| “Save this explanation as an idea for discussion.” | Link the idea to the version of the evidence it draws on. Keep the original findings intact. |
+| “Save our progress for today.” | Keep the decisions, reasons and open tasks. Check versions and preview changes before saving what you authorized. |
+
+You control the Markdown and source files. When switching devices or platforms, give the next assistant access to the latest handoff and the files the task needs. Keep their relative paths intact. The Skill defaults to read-only use. Saving requires your permission and write access. Ask for an update at a milestone. Closing a chat won’t automatically save your progress.
+
+## Try dev.9
+
+### Explore a sample
+
+[Download the source archive](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287), unzip it and run these commands from the repository root with Python 3.9 or later. They use the standard library and only read local files. The sample records are in Chinese.
+
+```sh
+python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --discussion guide-1 --point 2
+python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --changes notes/walk.md
 ```
 
-Check the answer against three details.
+The first command retrieves the second point and its rationale. The second shows feedback received since the last check.
 
-- **Both readers have replied.** The note about waiting for the second reader is stale.
-- **Half the route remains unchecked.** A ramp at the gate tells us little about the rest of the walk.
-- **The author still needs to decide.** D002 replaced the plan to publish immediately. A reader recommended publication. The author has yet to approve it.
+### Install in one project
 
-Try asking “Why did we change the plan?” The decision history should lead back to possible construction along the night route.
+From the same directory, replace `../my-project` with the path to an existing project. Choose the command for your client to preview the installation.
 
-## Start your own project memory
+```sh
+# Codex
+python3 -B skills/project-memory/scripts/install.py --client codex --root "../my-project" --guide
 
-1. **Set up.** Paste the [full prompt](prompts/en.md) into a conversation about your project. If you are starting fresh, add a short project description. Check the six points the assistant returns, correct any misunderstanding, then ask for the full document.
-2. **Save.** Copy the approved text into a plain text file called `MEMORY.md`. Keep the maintenance instructions at the end. Save the actual drafts, images and reports separately and record where they live.
-3. **Resume.** Paste or attach the latest copy in a new chat with any originals the task requires. Say “Pick up where we left off. Tell me where we stopped first.”
-4. **Wrap up.** Say “Update the project memory. Let's stop here.” Review the changes and save the updated document yourself if the chat cannot write files.
-
-For substantial changes, use two turns so you can check facts before the rewrite.
-
-```text
-Give me only the change list first. Separate decisions and reasons, actual changes to deliverables with evidence, and open work. Keep version numbers grounded in the records.
+# Claude Code
+python3 -B skills/project-memory/scripts/install.py --client claude --root "../my-project"
 ```
 
-```text
-Merge my confirmed changes into the previous memory. Keep earlier decisions, their original reasons and the maintenance instructions. Return the complete Markdown so I can save it.
-```
+1. Review the paths and files. To install, rerun the same command with the exact `--apply --expect` arguments and preview ID printed by the installer. If you already have this Skill or a project guide, see the [installation options (Chinese)](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目).
+2. Open a fresh chat in the target project. For a new handoff, ask “Draft a handoff from the project files. Show me a preview before saving.” Review it, then ask the assistant to save it. If you already have a handoff, try “Pick up where we left off.”
+3. Automatic selection depends on your client and model. You can invoke the Skill explicitly with `$project-memory` in Codex or `/project-memory` in Claude Code.
 
-## Before you save
+**Before saving**, check the draft version, who said what, which event each date refers to, and what was authorized. The helper checks structure and versions. You still need to verify the facts. Keep your private project memory and sensitive files out of this public repository.
 
-Keep the previous copy for comparison. A model may overstate progress. Check three things before replacing your file.
+## Chat without file access
 
-- Both reports arrived. How far did each reader actually walk?
-- You decided to add a map to draft 2. Has anyone edited the draft yet?
-- Are the reasons for earlier decisions, unresolved questions and maintenance instructions still intact?
+Use the [v0.3 prompt](prompts/en.md) in a regular chat. Paste the [stargazing example](examples/en/MEMORY.md) into a fresh conversation and ask “Why did we postpone publication?” When working on your own project, save the updated Markdown yourself.
 
-Share only material you are allowed to share. Review text and attachments for sensitive information. **Keep your own project memory in a location you control, outside this public repository.**
-
-## For maintainers
-
-Run the [pre-release regression tests](tests/regression/README.md) before each release. The v1 cases are in Chinese.
+[Command reference (Chinese)](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/usage.md) · [Evidence review](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [Pre-release regression tests](tests/regression/README.md)

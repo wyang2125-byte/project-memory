@@ -1,59 +1,65 @@
 # Project Memory · 项目记忆
 
+[English](README.md) · [下载 dev.9 源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287) · [查看 Skill](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/SKILL.md) · [MIT 许可](LICENSE)
+
 **换一个 AI，接着上次的工作继续。**
 
-[复制中文提示词](prompts/zh-CN.md) · [查看示例 MEMORY.md](examples/zh-CN/MEMORY.md) · [English](README.md)
+Project Memory 是一款用于长期项目的 AI Skill。经你授权，Codex 或 Claude Code 可以把工作进度、决定和理由保存在你自己的 Markdown 文件里。换助手、换模型，或长对话被压缩后，助手可以从项目的 `MEMORY.md` 接手，沿用已有成果。
 
-隔了三周，你想继续写一本指南。第二稿发给了谁？原定周末公开，为什么又推迟了？新助手读一份你自己保存的 `MEMORY.md`，就能从这些问题开始。
+> **当前开发版 `0.4.0-dev.9`** · Skill 和安装脚本在 [`dev/v0.4` 分支](https://github.com/wyang2125-byte/project-memory/tree/dev/v0.4)。上方下载链接固定到 dev.9，方便不同助手使用同一版本。
 
-普通 AI 对话和一个文本文件就够了。无需安装、编程或配置 API。
+## 换了助手，“第二点”还是原来那一条吗？
 
-> **提示词 v0.3 · 公开预览**
-> 中英文提示词、使用指南和虚构示例均采用 [MIT 许可](LICENSE)。
+> 上次给策展人看的第二点是什么？当时为什么提这一条？
 
-## 一分钟体验
+在虚构的[《潮汐展》导览项目](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/MEMORY.md)中，策展人看过的第一稿把**在西厅增设问询台**列为第二点，方便初次到访的参观者找路。后来团队把这条提到了内部稿的第一位。按展示稿记录的顺序，换个助手也能找到你问的那一条。
 
-打开[《第一次看星星》](examples/zh-CN/MEMORY.md)，把文件内容复制给一个全新的 AI 对话，再发下面这段话。
-
-```text
-今天是 2026-05-11。第二位试走者回信说，南门有坡道，但只走了一半。他建议马上公开。接着上次的工作继续，先告诉我哪些记录过期了、现在能不能公开。
-```
-
-好的回答应该能讲清三件事。
-
-- **反馈已经收齐。** “第二位试走者还没回信”这条记录已经过期。
-- **路线还没走完。** 有坡道只能说明南门的情况，后半程仍需核对。
-- **公开要由作者决定。** D002 取代了写完就公开的 D001。读者可以建议发布，作者尚未批准。
-
-还可以追问一句，“当初为什么改了发布计划？”看看助手能否找回作者对夜间施工的担心。
+你又问“试走的人都回复了吗？”这次要查[现场记录](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition/notes/walk.md)。上次交接时还在等乙的消息。后来乙回信了，但只走过西厅。**两人都已回复，东厅到西厅的路线仍待核实。**
 
 ## 用在自己的项目里
 
-1. **第一次建档。** 打开已有项目对话，粘贴[完整提示词](prompts/zh-CN.md)。先核对六项摘要，纠正偏差，再让 AI 生成完整文档。也可以从一段简短的项目介绍开始。
-2. **保存。** 将确认后的内容复制到纯文本文件，命名为 `MEMORY.md`。保留末尾的维护说明。原稿、图片和报告另行保存，记录里写清如何找到它们。
-3. **换助手。** 上传或粘贴最新文档，按需补充原件。说“接着上次的工作继续，先告诉我停在哪里。”
-4. **收工。** 说“更新项目记忆，今天先到这里。”核对变更清单和更新稿，确认后保存。普通聊天需要你手动保存更新。
+| 你可以直接说 | 助手如何接手 |
+| --- | --- |
+| “接着上次的调研，给我一份内部提纲。” | 沿用已有结论，保留样本范围和使用限制。数字矛盾或提出新论断时，再查对应原件。 |
+| “只改第二点，其他照旧。” | 找到你看过的那版原文，按原编号修改。缺少原句时指出缺口。 |
+| “这个解释先记下来，暂时别写进结论。” | 单独记下新观点，注明它依据的是哪一版材料，保留原有研究结论。 |
+| “今天先到这里，保存进展。” | 在授权范围内更新交接，保留决定、理由和未完成事项。写入前用脚本检查版本和变更。 |
 
-如果变动较大，可以分两次问。先检查事实，再生成全文。
+项目记忆和原稿由你保管。换设备或平台时，让新助手能读取最新交接和任务所需的材料，并保留相对路径。Skill 默认只读，保存需要你的授权和文件写入权限。建议在完成重要工作时让助手更新交接。关掉对话不会自动保存进度。
 
-```text
-先只给我变更清单。分开写决定及理由、实际改过的成果和依据、仍待处理的事。不要自行增加版本号。
+## 试用 dev.9
+
+### 先看示例
+
+[下载源码包](https://codeload.github.com/wyang2125-byte/project-memory/zip/b3f53681f24189c93c48f940cf6e89cdc6e77287)，解压后在仓库根目录运行以下命令。需要 Python 3.9 或以上版本，无需安装第三方库。示例使用虚构材料，命令只读本地文件。
+
+```sh
+python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --discussion guide-1 --point 2
+python3 -B skills/project-memory/scripts/project_memory.py --root examples/skill/exhibition --changes notes/walk.md
 ```
 
-```text
-根据我确认的清单合并到原记忆，保留旧决定、原来的理由和维护说明。给我可以直接保存的完整 Markdown。
+第一条查展示稿的第二点和理由。第二条查上次交接之后新收到的反馈。
+
+### 安装到一个项目
+
+在同一目录中，把 `../my-project` 换成已有项目的路径，按客户端任选一条预览安装。
+
+```sh
+# Codex
+python3 -B skills/project-memory/scripts/install.py --client codex --root "../my-project" --guide
+
+# Claude Code
+python3 -B skills/project-memory/scripts/install.py --client claude --root "../my-project"
 ```
 
-## 保存前看一眼
+1. 核对预览中的目录和文件。确认后，在原命令末尾追加输出中的 `--apply --expect` 和预览编号，再运行一次。已有同名技能或项目指南时，先看[安装与兼容说明](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/docs/skill-v0.4.md#安装到一个项目)。
+2. 在目标项目中新开对话。首次使用可以说“根据目前的项目资料，先给我一份交接预览，暂不保存”。核对后再让助手保存。已有项目记忆时，直接说“接着上次的工作继续”。
+3. 自动调用取决于客户端和模型。需要时，在 Codex 中用 `$project-memory`，在 Claude Code 中用 `/project-memory`。
 
-留一份上次的文件供核对。AI 有时会把进度写得比证据更靠前，尤其要检查这三处。
+**保存前**，请核对原稿版本、发言人、日期对应的事件和授权范围。脚本可以检查结构和版本，事实判断仍需要人来把关。请勿把私人项目记忆或敏感材料上传到本公开仓库。
 
-- 两份回信都到了，两个人各自走了多远？
-- 决定给第 2 稿加地图之后，有人真的改过原稿吗？
-- 旧决定的理由、未解决的问题和末尾的维护说明还完整吗？
+## 普通聊天与其他资料
 
-请只提供可以分享的内容。检查你要发给下一个助手的文字和附件，移除敏感信息。**自己的项目记忆保存在你选择的位置，请勿上传到这个公开仓库。**
+没有文件工具也可以使用[中文提示词 v0.3](prompts/zh-CN.md)。把[《第一次看星星》示例](examples/zh-CN/MEMORY.md)贴进新对话，问“为什么推迟发布？”使用自己的资料时，请手动保存更新后的 Markdown。
 
-## 给维护者
-
-每个版本发布前运行[回归测试](tests/regression/README.md)，核对本版与上版的变化。
+[命令与写回格式](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/usage.md) · [核验方法（英文）](https://github.com/wyang2125-byte/project-memory/blob/b3f53681f24189c93c48f940cf6e89cdc6e77287/skills/project-memory/references/verification.md) · [发布前回归测试](tests/regression/README.md)
