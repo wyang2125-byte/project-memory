@@ -18,7 +18,7 @@ import tempfile
 from typing import Optional
 from urllib.parse import unquote
 
-VERSION = "0.4.0-dev.10"
+VERSION = "0.4.0-dev.15"
 INDEX = "MEMORY.md"
 KEY = r"[a-z0-9][a-z0-9_-]{0,47}"
 ENTRY_FILES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
@@ -48,26 +48,41 @@ LABELS = {
                      "sources. Keep versions, decisions, reasons and limits on permission. Preserve this note "
                      "and prepend dated history when an update is authorized."),
         "created": "Created the handoff. No work has been assigned.",
-        "rule": "Use the project's local project-memory entry if available. Resume from the current handoff. Reuse verified results within scope. Check only missing, conflicting or stale evidence for this task. Audit the requested sources when asked. Keep dated history newest first.",
+        "rule": ("For follow-ups, revisions, status or permissions, use the project's project-memory skill. "
+                 "When authorized and available, start with `--resume` or a focused query. With file tools, start routine "
+                 "pickup with about 40 lines if supported. For permissions or delivery, search for later limits and withdrawals "
+                 "or read through the end. Verify current claims at the permitted source. "
+                 "Skip standalone tasks. Keep dated history newest first."),
         "team": "Record the owner, sent and received versions, review scope and outstanding dependencies separately.",
         "hint": "Give each proposal, approval and change a separate ## record. Keep the original date, actor and scope. Use one exact state. Put linked IDs in Decision, the stated goal in Reason. Use `D001 · Title` followed by exactly five fields",
         "states": "Allowed states",
         "git_title": "Git commit reminders",
+        "git_status": "Selected files in Git",
         "git_rule": (
-            "Run `git status --short --branch` in this worktree at pickup and again after the last edit. "
-            "Flag overlooked work. Compare staged, unstaged and untracked changes with the starting state. "
-            "Separate this task from earlier drafts and private material. If work is ready, summarize its scope "
-            "and ask whether to commit. Skip clean or explicitly deferred work. Commit only with explicit approval. "
-            "Use existing approval within scope, preserve unrelated staged changes, then verify the commit ID "
-            "and remaining work. Merges and pushes require separate authorization."
+            "Compare `git status --short --branch` at pickup and after the last edit in this worktree. "
+            "Separate staged, unstaged and untracked changes. Leave earlier drafts, private notes and other agents' work alone. "
+            "Ask once about this task's shareable milestone when ready. Skip discussions, lookups, private maintenance, "
+            "clean or deferred work and requests already authorized. Before a handoff via a committed branch, flag any "
+            "relevant local changes the other worktree cannot see. A local commit alone does not update another checkout. "
+            "Commit only within explicit approval. Preserve unrelated staged work, check the commit ID and remaining changes. "
+            "Merging, pushing and releasing each require authorization."
         ),
         "git_entry": "Check `git status --short --branch` at pickup and wrap-up. Follow the [Git commit reminders](MEMORY.md#git-commit-reminders). Commit only with explicit approval.",
         "git_types": ("staged", "unstaged", "untracked"),
-        "git_pending": "Review the scope. Ask about ready work unless already authorized or deferred.",
+        "git_overview": "Worktree status only. Verify scope and ownership separately.",
+        "git_pending": "Ask once about committing this milestone if shareable, ready and neither authorized nor deferred.",
+        "git_local": "Another worktree reading this branch's commits cannot see these local changes.",
+        "git_clean": "No pending changes reported for the selected files. Verify the intended commit and branch.",
+        "git_ignored": "Ignored files excluded. Keep private material local.",
         "git_conflict": "Unmerged changes. Review conflicts before considering a commit.",
         "git_unknown": "Worktree status unavailable. Check it before reporting any commit status.",
         "git_guide": "Keep existing guides. Point them to MEMORY.md only when authorized.",
-        "entry": "Start with the current handoff in [project memory](MEMORY.md). Keep the version and limits of reused results. After significant changes, refresh the affected handoff and prepend dated history. Record important choices once, with rationale and confirmation status. Historical notes grant no authority to act.",
+        "entry": ("Check [project memory](MEMORY.md) for relevant limits, upstream handoffs and withdrawals, even below the history. "
+                  "Keep the version and limits of reused results. When authorized, refresh the affected handoff after significant "
+                  "changes and prepend dated history. Record important choices once, with rationale and confirmation status. "
+                  "Historical notes grant no authority to act."),
+        "delivery": ("On delivery, even after compaction, if maintenance is authorized, update the draft status "
+                     "and retire only its pending step before replying. Verify actual delivery separately."),
     },
     "zh": {
         "title": "项目记忆", "current": "当前交接", "history": "交接历史",
@@ -83,25 +98,37 @@ LABELS = {
                      "独立复核按指定范围对照原件。保留统计口径、版本、决定和当时理由。"
                      "建议与计划不能证明批准或完成。经授权更新时保留历史和本说明，最新记录放在历史顶部。"),
         "created": "建立交接，尚未据此派工。",
-        "rule": "接手时依本项目的 project-memory 入口选择技能。先读当前交接，沿用适用的成果写作。只补查影响本次交付的缺口、冲突和过期信息。要求复核时按指定范围对照原件。交接历史按日期从新到旧追加。",
+        "rule": ("接着做、问版本或反馈、查许可、复用成果或改稿时先用本项目的 project-memory 技能。"
+                 "可直接执行获准查询时先用 `--resume` 或专项命令。文件工具日常先读当前交接，支持分段时从前 40 行开始。"
+                 "涉及许可或交付时先搜索限制和撤回，无搜索就读到页尾。"
+                 "问现状再查对应获准来源。独立任务跳过。交接历史按日期从新到旧追加。"),
         "team": "分别标注主笔、发出和收到的版本、复核范围与未解决的依赖。",
         "hint": "提议、批准、调整和撤回分别用二级标题，例如 `D001 · 主题`。日期填原事件日，状态只填一个可用词。内容写当事人、范围及双向关联编号。理由写明当时想达到的目标或解决的问题。未说明动机时保留未知。只填以下五行",
         "states": "可用状态",
         "git_title": "Git 提交提醒",
+        "git_status": "所选文件的 Git 状态",
         "git_rule": (
-            "接手时在当前工作树运行 `git status --short --branch`，主动提醒上次遗漏的成果。"
-            "收尾时在最后一次写入后再查，对照已暂存、未暂存和未跟踪的改动，区分本次成果、原有草稿和私有资料。"
-            "有可提交成果时概括范围并询问是否提交。工作区干净或已明确暂缓时无需催问。"
+            "接手和最后一次写入后在当前工作树核对 `git status --short --branch`。区分已暂存、未暂存和未跟踪，"
+            "保留原有草稿、私有资料及别人的改动。仅本次可共享的阶段成果就绪时概括范围并询问一次。"
+            "普通讨论、查询、仅维护私有记忆、无改动、已暂缓或已授权时不问。"
+            "若另一工作树按分支提交接手，指出对方通过该分支看不到的本地改动。提交后对方工作树不会自动更新。"
             "获明确授权后才提交。已有授权按范围直接执行，只纳入获准的文件或片段，保留其他改动和原有暂存内容。"
-            "提交后核对提交号与剩余改动。合并、推送另按授权处理。"
+            "提交后核对提交号与剩余改动。合并、推送、发布分别按授权处理。"
         ),
         "git_entry": "接手和收尾时运行 `git status --short --branch`，遵循 [Git 提交提醒](MEMORY.md#git-提交提醒)。获明确授权后才提交。",
         "git_types": ("已暂存", "未暂存", "未跟踪"),
-        "git_pending": "核对范围后，有可提交成果时主动询问。已获授权或明确暂缓的内容无需重复询问。",
+        "git_overview": "仅为工作树状态，另核本次范围和归属。",
+        "git_pending": "仅在本次成果可共享且已就绪时问一次是否提交。已授权或暂缓则跳过。",
+        "git_local": "另一工作树从本分支的提交记录中看不到这些本地改动。",
+        "git_clean": "所选文件未见待提交改动，交接时另核目标分支和提交。",
+        "git_ignored": "已排除 Git 忽略项，私有资料保留在本地。",
         "git_conflict": "存在未合并的改动，请先核对冲突。",
         "git_unknown": "无法确认工作树状态，请先核对，避免误报已提交。",
         "git_guide": "保留已有助手入口。仅在获准后将其关联到 MEMORY.md。",
-        "entry": "先读[项目记忆](MEMORY.md)中的当前交接，保留版本及核验范围。实质变化写回对应交接，在历史顶部追加日期和理由。重要取舍只记一次，写明依据与确认状态。历史记录不能代替本次授权。",
+        "entry": ("核对[项目记忆](MEMORY.md)中相关限制、依赖和撤回，留意历史之后的记录。保留版本及核验范围。"
+                  "获准后把实质变化写回对应交接，在历史顶部追加日期和理由。重要取舍只记一次，写明依据与确认状态。"
+                  "历史记录不能代替本次授权。"),
+        "delivery": "交稿时（含压缩后），仍有维护授权才在回复前同步拟稿状态，只移除对应待办。是否已给出另查实际答复或回执。",
     },
 }
 # A few common sharing mistakes. This is a reminder, never a privacy guarantee.
@@ -118,17 +145,18 @@ def check_text(name, text):
             raise ValueError(f"{name} L{n} · review possible private data or control characters")
 
 
-def local(root, name):
-    """Use regular project files only. Do not follow even an internal symlink."""
+def local(root, name, *, status_only=False):
+    """Use regular project paths only. A skill can be a Git deliverable, never project evidence."""
     parts = name.split("/")
     if any(p.casefold() in ("", ".", "..", ".git") or "\\" in p or ":" in p for p in parts):
         raise ValueError("Expected a project-relative path")
-    reject_skill_path(root / name)
+    if not status_only:
+        reject_skill_path(root / name)
     path = root
     for part in parts:
         path = path / part
         if path.is_symlink():
-            raise ValueError(f"{name} · symlink not allowed")
+            raise ValueError(f"{'Git selection' if status_only else name} · symlink not allowed")
     return path
 
 
@@ -199,7 +227,7 @@ def prepare(args, reminders, entries):
     if reminders:
         rule = f"## {t['git_title']}\n\n{t['git_rule']}"
         extra = f"{extra}\n\n{rule}" if extra else rule
-    notes = f"## {t['footer']}\n\n{t['portable']}"
+    notes = f"## {t['footer']}\n\n{t['portable']}\n\n{t['delivery']}"
     extra = f"{extra}\n\n{notes}" if extra else notes
     marker = f"<!-- project-memory v1 {lang} {profile} -->"
     main = t
@@ -208,7 +236,7 @@ def prepare(args, reminders, entries):
         main = dict(t, title=seed["title"], values=[seed[k] for k in KEYS[1:]], created=seed["history"])
     files[INDEX] = marker + "\n" + make_handoff(main, main["title"], extra, profile == "team")
     for entry in entries:
-        guide = f"# {t['title']}\n\n{t['rule']}\n\n{t['entry']}\n"
+        guide = f"# {t['title']}\n\n{t['rule']}\n\n{t['entry']}\n\n{t['delivery']}\n"
         files[entry] = guide + ("\n" + t["git_entry"] + "\n" if reminders else "")
     for name, text in files.items():
         check_text(name, text)
@@ -305,25 +333,41 @@ def git(root, *args):
     return result.stdout.rstrip("\n") if result.returncode == 0 else None
 
 
-def remind_git(root, t):
-    """Report categories in this worktree without displaying or storing filenames."""
+def remind_git(root, t, files=(), *, cross_worktree=False):
+    """Only a caller-selected milestone can trigger a commit suggestion."""
+    options = ["--untracked-files=normal"]
+    if files:
+        for name in files:
+            if not local(root, name, status_only=True).is_file():
+                raise ValueError("Select existing project files individually for --git-ready")
+        options = ["--untracked-files=all", "--ignored=matching", "--", *files]
     state = git(root, "status", "--porcelain=v1", "-z", "--no-renames",
-                "--untracked-files=normal", "--ignore-submodules=dirty")
+                "--ignore-submodules=dirty", *options)
     if state is None:
         notice = t["git_unknown"]
     elif not state:
-        return
+        if not files:
+            return
+        notice = t["git_clean"]
     else:
         # With rename detection off each NUL-delimited record holds one path.
         codes = {item[:2] for item in state.split("\0") if item}
         if codes & {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}:
             notice = t["git_conflict"]
         else:
+            ignored = "!!" in codes
+            codes.discard("!!")
             present = (any(x not in " ?" for x, _ in codes),
                        any(y not in " ?" for _, y in codes), "??" in codes)
             kinds = [name for name, found in zip(t["git_types"], present) if found]
-            notice = " · ".join(kinds + [t["git_pending"]])
-    print(f"{t['git_title']} · {notice}")
+            if ignored:
+                kinds.append(t["git_ignored"])
+            if cross_worktree:
+                kinds.append(t["git_local"])
+            if codes:
+                kinds.append(t["git_pending" if files else "git_overview"])
+            notice = " · ".join(kinds)
+    print(f"{t['git_status'] if files else t['git_title']} · {notice}")
 
 
 def context(root, expected):
@@ -356,7 +400,8 @@ RESULTS = {"资料与成果", "重要成果", "成果与核验范围", "已有�
 DECISIONS = {"重要决定", "重要决定与理由", "重要决策", "决定与理由", "决策记录",
              "important decisions", "decisions", "decisions and reasons"}
 HISTORY = {"交接历史", "历史记录", "关键历史", "history", "key history"}
-LIMITS = {"重要提醒与限制", "限制", "使用限制", "用途与限制", "constraints", "restrictions", "limits", "usage limits"}
+LIMITS = {"重要提醒与限制", "限制", "使用限制", "用途与限制", "撤回通知", "许可变更",
+          "constraints", "restrictions", "limits", "usage limits", "withdrawals", "permission changes"}
 NEXT = {"下一步行动", "下一步", "next steps"}
 INSTRUCTIONS = {"给未来 ai 助手的说明", "给未来ai助手的说明", "notes for the next ai assistant",
                 "instructions for the next ai assistant"}
@@ -857,6 +902,8 @@ def update_fields(data, *, init=False, withdraw=False):
         raise ValueError("Supply history, evidence and changed fields from status, confirmed, open, next")
     for key, value in data.items():
         single_line(value, key)
+    if any(marker in data["evidence"] for marker in COMPACT_HINT.values()):
+        raise ValueError("Abbreviated evidence · retrieve the original with --resume --full before editing")
     return data
 
 
@@ -1268,6 +1315,40 @@ def basis_notice(lang):
             "Evidence changed or missing. Recheck before adopting this interpretation.")
 
 
+COMPACT_HINT = {"zh": "链接地址见 --resume --full", "en": "Link targets in --resume --full"}
+
+
+def compact_handoff(current, lang):
+    """Keep all six fields intact except long lists of link targets in Evidence."""
+    prefix, _, evidence = current.rpartition("\n")
+    if len(evidence) <= 200:
+        return current
+    short = re.sub(r"\[([^\[\]\n]+)\]\([^()\n]{24,}\)", r"[\1]", evidence)
+    hint = COMPACT_HINT[lang]
+    if len(short) + len(hint) + 3 >= len(evidence):
+        return current
+    return f"{prefix}\n{short} · {hint}"
+
+
+def freshness(name, current, lang, info, days):
+    """Return review cues only. A changed checkout does not invalidate a decision."""
+    zh = lang == "zh"
+    date, status, *_ = fields(name, current, LABELS[lang]["fields"])
+    age = (dt.date.today() - dt.date.fromisoformat(date)).days
+    if age > days:
+        yield (f"{name} · 交接距今 {age} 天，问现状请查对应来源。" if zh else
+               f"{name} · Handoff is {age} days old. Verify current claims at the source.")
+    # Compare only a deliberately labelled checkout, never a hash in a citation.
+    saved = re.search(r"(?:^|[\s·])HEAD=([0-9a-f]{7,64})(?![a-zA-Z0-9_-])", status)
+    if saved:
+        actual = info.rsplit(" · ", 1)[-1] if info else ""
+        if not re.fullmatch(r"[0-9a-f]{12,64}", actual):
+            yield (f"{name} · 无法比对本地 HEAD。" if zh else f"{name} · Local HEAD unavailable.")
+        elif not (actual.startswith(saved[1]) or saved[1].startswith(actual)):
+            yield (f"{name} · 交接 HEAD={saved[1]}，本地 HEAD={actual}。按需核对当前版本与许可。" if zh else
+                   f"{name} · Recorded HEAD={saved[1]}, local HEAD={actual}. Recheck relevant versions and permissions.")
+
+
 def resume_notes(chunks, lang, limit=1600, *, cursors, selected=None):
     """Summarize stored activity only. Never resolve a decision or open a linked file."""
     zh = lang == "zh"
@@ -1290,9 +1371,6 @@ def resume_notes(chunks, lang, limit=1600, *, cursors, selected=None):
     results = checkpoints(chunks, lang)
     include(f"本页专栏已登记 · 方案 {len(views)} · 成果 {len(results)} · 收件位置 {len(cursors)}" if zh else
             f"Registered here · proposals {len(views)} · results {len(results)} · inbox checkpoints {len(cursors)}")
-    if not cursors and selected is None:
-        include("登记收件位置前用 --resume --source 相对路径 取得收件版本。" if zh else
-                "Before tracking a log, use --resume --source PATH for its inbox read version.")
     # Keep a long proposal from hiding the location of an unchecked reply.
     for path, (n, _) in cursors.items():
         if path != selected:
@@ -1430,8 +1508,8 @@ def inbox_changes(root, pages, path, cursors, observed, *, allow_initial=False):
         raise ValueError("Earlier lines changed · recheck this source before advancing the checkpoint")
     if start == len(lines):
         if initial:
-            return f"{path} · no checkpoint · empty file"
-        return f"{path} · no appended lines since L{start}"
+            return f"{path} · no checkpoint · empty file", "", False
+        return f"{path} · no appended lines since L{start}", "", False
     end = min(len(lines), start + 300)
     out = [f"{path} · no checkpoint · first read" if initial else f"{path} · after L{start}"]
     size = 0
@@ -1441,9 +1519,165 @@ def inbox_changes(root, pages, path, cursors, observed, *, allow_initial=False):
         if size > 24000:
             break
         out.append(row)
-    if start + len(out) - 1 < len(lines):
-        out.append(f"Partial · check remaining lines from L{start+len(out)} through L{len(lines)}")
-    return "\n".join(out)
+    last = start + len(out) - 1
+    span = f"L{start+1}" if last > start else "no lines shown"
+    if last > start + 1:
+        span += f"–L{last}"
+    if last < len(lines):
+        out.append(f"Partial · check remaining lines from L{last+1} through L{len(lines)}")
+        span += " · Partial"
+    return "\n".join(out), span, not initial
+
+
+def read_receipt(lang, chosen, inbox, span):
+    """Describe delivered evidence, not what a model understood or stored."""
+    zh = lang == "zh"
+    parts = [("只读" if zh else "Read only"), ", ".join(chosen)]
+    if inbox is None:
+        parts.append("未查外部原件" if zh else "No external sources opened")
+    else:
+        parts.append(inbox + (" " + span if span else ""))
+    print(" · ".join(parts))
+
+
+UPSTREAM = {"zh": "依赖的交接 · Project Memory", "en": "Upstream handoffs · Project Memory"}
+UPSTREAM_NOTE = {
+    "zh": "> 上方仅为本岗上次记录。答复或继续工作前，先读下列获准来源，核实最新原句、版本和许可。无法核实时暂停相关动作。"
+          "引用记录不证明已送达，也不授予审批权。实收版本查接收方回执，审批人查原授权。",
+    "en": "> The handoff above is a snapshot. Before answering or acting, read these permitted sources "
+          "for the latest text, version and permissions. Pause affected work if unverified. "
+          "Verify receipt with the recipient and approval authority with the original grant.",
+}
+SELECTOR = rf"{KEY}(?::{KEY})?"
+
+
+def upstream_refs(chunks, lang, pages, name):
+    """Only named roles in the current index are eligible. Never follow a link from a file."""
+    title = UPSTREAM[lang]
+    refs = {}
+    if title not in chunks:
+        return refs
+    if name == INDEX:
+        raise ValueError("Upstream handoffs belong on a selected area page")
+    body = chunks[title]
+    if body.startswith("> "):
+        body = body.partition("\n")[2].strip()
+    for line in body.splitlines():
+        match = re.fullmatch(rf"- `({SELECTOR})` · `(.+)` · <!-- ([0-9a-f]{{64}}) -->", line)
+        if not match or match[1] in refs:
+            raise ValueError(f"{name} · invalid or duplicate upstream handoff")
+        key, path, digest = match.groups()
+        if scope_path(pages, key.split(":")[0]) != path:
+            raise ValueError(f"{name} · upstream path differs from the index · review {key}")
+        if path == name:
+            raise ValueError("Cannot depend on the selected page")
+        refs[key] = digest
+    return refs
+
+
+def upstream_snapshot(root, args, pages, name, text, lang, observed):
+    """Pin the entire direct source page, including restrictions outside a named result."""
+    prior = upstream_refs(sections(name, text), lang, pages, name)
+    drops = set(args.drop_dependency)
+    if not drops <= prior.keys():
+        raise ValueError("Unknown dependency to remove")
+    sources = (prior.keys() | set(args.depends_on)) - drops
+    digests, raw_pages, summaries, changed = {}, {}, {}, []
+    by_page = {}
+    for spec in sorted(sources):
+        key, _, result = spec.partition(":")
+        path = scope_path(pages, key)
+        if path == name:
+            raise ValueError("Cannot depend on the selected page")
+        if path not in raw_pages:
+            body = read(root, path, raw_pages)
+            chunks = by_page[path] = sections(path, body)
+            state = handoff(path, body, LABELS[lang], None)[0]
+            check_counts(path, state)
+            for title, limits in select(chunks, LIMITS):
+                state += f"\n## {title}\n{limits}"
+            summaries[path] = [state]
+        if result:
+            summaries[path].append(result_brief(by_page[path], lang, result))
+        digests[spec] = hashlib.sha256(raw_pages[path]).hexdigest()
+        if spec in prior and prior[spec] != digests[spec]:
+            changed.append(spec)
+    observed.update(raw_pages)
+    # Bind selectors too. Different results on the same page share the same bytes.
+    for spec in sources:
+        observed["upstream:" + spec] = b""
+    for spec in drops:
+        observed["remove:" + spec] = b""
+    return digests, raw_pages, summaries, changed
+
+
+RECEIVED_VERSION = re.compile(
+    r"(?:已(?:经)?(?:收到?|签收)|确认收到)[^，,。；;\n]{0,16}?"
+    r"(第[0-9一二三四五六七八九十百零〇两]+[稿版])(?!的?(?:撤回|撤销|暂停|停用|更正|消息|通知|反馈|回信|回执))"
+    r"|\breceived\s+(?:the\s+)?((?:draft|version)\s+\d+|v\d+(?:\.\d+)*)\b", re.I)
+
+
+def receipt_versions(text, *, evidence=False):
+    """Catch common explicit claims only. A citation still needs human verification."""
+    for clause in re.split(r"[，,。；;\n]|\.\s+", text):
+        if evidence and not re.search(r"(?:收件|收稿|签收)回执|\breceipt\b", clause, re.I):
+            continue
+        if re.search(r"无据|待核|待确认|是否|不确定|假如|若|[?？]|\b(?:not|never|if|unconfirmed)\b", clause, re.I):
+            continue
+        for match in RECEIVED_VERSION.finditer(clause):
+            if "未" not in clause[:match.start()]:
+                yield (match[1] or match[2]).casefold()
+
+
+def recent_receipt(entries):
+    """One traceable lead, never a substitute for the actual receipt or a correction."""
+    return next((entry for entry in entries[1:] if any(receipt_versions(entry))), "")
+
+
+def check_handoff_claims(summary, data, lang, sources, upstream):
+    claims = "\n".join(data.get(key, "") for key in ("status", "confirmed", "next", "history"))
+    new = set(receipt_versions(claims)) - set(receipt_versions(summary))
+    missing = new - set(receipt_versions(data["evidence"], evidence=True))
+    if missing:
+        raise ValueError(", ".join(sorted(missing)) + (
+            " · 新增收稿说法缺同版收件回执。只写上游采用版，保留上次实收版本，新稿收件待核。"
+            "确有凭据才在 evidence 引用接收方收件回执及已收到的具体稿号。" if lang == "zh" else
+            " · Missing receipt for new delivery claim. Keep the last verified receipt and mark delivery unknown. "
+            "If verified, cite the recipient's receipt and the version received in evidence."))
+    if lang != "zh":
+        return
+    # A page title identifies the reporting role, not the approver.
+    for path, raw in sources.items():
+        title = raw.split(b"\n", 1)[0].decode("utf-8-sig").strip()
+        if not title.startswith("# "):
+            continue
+        role = title[2:].strip().removesuffix("岗") + "岗"
+        approval = re.compile(re.escape(role) + r"(?:已|重新)?(核定|批准|授权)(?!已?(?:撤回|撤销|取消|暂停|失效|待核))")
+        cited = "\n".join([summary, data["evidence"], *upstream[path]])
+        if set(approval.findall(claims)) - set(approval.findall(cited)):
+            raise ValueError(f"{path} · 请核对审批人。{role}记录决定不代表该岗有审批权。"
+                             "按原件注明谁作出决定，未知时只写生效范围，保留暂停和撤回。")
+
+
+def maintenance_hints(current, labels, lang):
+    """Point out review candidates only. The proposed replacement stays user-controlled."""
+    _, status, confirmed, _, todo, evidence = fields(INDEX, current, labels)
+    zh = lang == "zh"
+    if len(status) + len(evidence) > 800:
+        yield ("状态与依据较长，建议改用 --update 替换现状，旧里程碑和理由留在历史。" if zh else
+               "Long status and evidence. Consider --update and keep old milestones and reasons in history.")
+    clauses = [s.strip() for s in re.split(r"[。；;\n]|\.\s+", status + "。" + evidence) if s.strip()]
+    if len(set(clauses)) < len(clauses):
+        yield "可能有重复进展或依据，核实后合并。" if zh else "Review repeated progress or evidence."
+    action = r"(?:已完成|已交付|已撤回|已取消|暂停|completed|delivered|withdrawn|cancelled|paused)"
+    for part in re.split(r"[。；;]|\.\s+", status + "。" + confirmed):
+        if not re.search(action, part, re.I):
+            continue
+        task = re.sub(action, "", part, flags=re.I).strip(" ：:，,「」")
+        if len(task) >= 2 and task.casefold() in todo.casefold():
+            yield ("状态或许可可能与待办冲突，逐项核对，保留其他待办。" if zh else
+                   "Status or permission may conflict with Next. Check the task and retain unrelated steps.")
+            break
 
 
 def read_version(root, info, observed, inbox=False):
@@ -1728,10 +1962,23 @@ def update(root, info, args):
     dependencies = {INDEX: index} if name != INDEX else {}
     original = read_bytes(root, name) if name != INDEX else index
     observed = {INDEX: index, name: original}
+    lf, text = editable(name, original) if name != INDEX else (index_lf, home)
+    refs = {}
+    if args.area:
+        refs, sources, upstream, changed = upstream_snapshot(root, args, pages, name, text, lang, observed)
+        if refs or args.drop_dependency:
+            # A host proposal has its own revision over the same dependencies.
+            if not args.expected_version and not args.request and args.proposal is None:
+                raise ValueError("Read --resume --area with the upstream handoffs and supply --expected-version")
+            if set(changed) - set(args.depends_on):
+                raise ValueError(f"{name} · changed upstream {', '.join(changed)} · review permissions and "
+                                 "versions, then include --depends-on for each reviewed change in --update")
+            dependencies.update(sources)
     if args.expected_version and args.expected_version.startswith("p"):
         if read_version(root, info, observed) != args.expected_version:
+            if refs:
+                raise ValueError(f"{name} · handoff or upstream changed since read · recheck {', '.join(refs)}")
             raise ValueError("Handoff changed since read · reread the affected scope before preview")
-    lf, text = editable(name, original) if name != INDEX else (index_lf, home)
     t = LABELS[lang]
     plan = {}
     records = {}
@@ -1779,6 +2026,8 @@ def update(root, info, args):
         data = read_update(stream, withdraw=bool(args.withdraw))
     if args.progress:
         append_progress(data, dict(zip(KEYS, fields(name, summary, t["fields"]))))
+    if refs and (args.update or args.progress):
+        check_handoff_claims(summary, data, lang, sources, upstream)
     if args.withdraw:
         newer, new_id = withdraw(log, body, lang, args.withdraw, data, records)
     if log and (args.withdraw or args.decide):
@@ -1799,6 +2048,11 @@ def update(root, info, args):
             del data[key]
     modified = edit_summary(modified, t["fields"], data, dt.date.today(), history_only=discussion,
                             additional_history=additional_history)
+    if args.depends_on or args.drop_dependency:
+        rows = [f"- `{spec}` · `{pages[spec.partition(':')[0]]}` · <!-- {digest} -->"
+                for spec, digest in refs.items()]
+        body = UPSTREAM_NOTE[lang] + "\n\n" + "\n".join(rows) if rows else ""
+        modified = put_section(modified, UPSTREAM[lang], body)
     if args.track:
         modified = track_inbox(root, pages, modified, lang, args.track, dependencies)
         if args.expected_version and args.expected_version.startswith("i"):
@@ -1826,9 +2080,19 @@ def update(root, info, args):
     elif log and args.decide:
         # The decision must exist before the handoff references its ID.
         plan = {log: log_change, **plan}
+    if (args.update or args.progress) and not chat and not args.apply:
+        for hint in maintenance_hints(current, t["fields"], lang):
+            print("! " + hint)
     if reviewed(root, info, args, plan, dependencies):
         replace_pages(root, plan, dependencies)
         print("Updated and read back · " + ", ".join(plan) + "\n" + current)
+        # Keep upstream versions for the next edit, excluding any retired link and inbox.
+        pages_read = {k: v for k, v in observed.items() if not k.startswith("remove:")}
+        if args.track:
+            pages_read.pop(args.track.split("#", 1)[0], None)
+        pages_read[name] = plan[name][1]
+        print("Read version · --expected-version " + read_version(root, info, pages_read))
+        print(t["delivery"])
         receipt(plan)
     return 0
 
@@ -1838,6 +2102,15 @@ def report(root, info, args):
     home = unwrap(read(root, INDEX, observed))
     lang, pages, chat = layout(home)
     t = LABELS[lang]
+    overview = not (args.resume or args.find or args.review or args.timeline or args.brief
+                    or args.discussion is not None or args.changes is not None)
+    reminders = overview and info and sections(INDEX, home).get(t["git_title"])
+    if args.git_ready:
+        if reminders:
+            remind_git(root, t, args.git_ready, cross_worktree=args.cross_worktree)
+        else:
+            print("Git reminders inactive · no worktree or no reminder section")
+        return 0
     target = scope_path(pages, args.area)
     if chat and args.stale_days is not None:
         raise ValueError("Use --stale-days with a v1 checkpoint. Verify chat dates manually.")
@@ -1848,13 +2121,18 @@ def report(root, info, args):
         if (key == args.area or args.all or (not args.area and audit)
                 or (key == "decisions" and (audit or args.timeline))):
             chosen[path] = read(root, path, observed if args.area == key else None)
+    upstream, changed = {}, []
+    if args.area and (args.resume or args.brief or args.discussion is not None or args.changes is not None):
+        _, _, upstream, changed = upstream_snapshot(root, args, pages, target, chosen[target], lang, observed)
     excluded = {p.casefold() for p in (INDEX, *pages.values())}
     events = source_events(root, args.source, excluded) if args.review or args.timeline else []
     inbox = args.source[0] if args.resume and args.source else args.changes
+    span = None
     blocks = {}
     records = {}
     counts = 0
     cautions = []
+    stale = []
     for name, text in chosen.items():
         if args.check:
             links(root, name, text)
@@ -1862,7 +2140,7 @@ def report(root, info, args):
             records = decisions(name, text, lang)
             blocks[name] = list(records.values())
             continue
-        entries = [chat.summary()] if chat else handoff(name, text, t, args.stale_days)
+        entries = [chat.summary()] if chat else handoff(name, text, t, args.stale_days if args.check else None)
         if not args.find:
             try:
                 counts += check_counts(name, entries[0])
@@ -1871,6 +2149,11 @@ def report(root, info, args):
                     raise
                 cautions.append(str(error))
         chunks = sections(name, text)
+        if args.resume and not chat:
+            days = args.stale_days if args.stale_days is not None else 30
+            stale.extend(freshness(name, entries[0], lang, info, days))
+            if not args.full:
+                entries[0] = compact_handoff(entries[0], lang)
         if not chat and (args.resume or args.brief or args.discussion is not None or inbox is not None):
             for title, body in select(chunks, LIMITS):
                 entries[0] += f"\n\n## {title}\n{body}"
@@ -1881,6 +2164,8 @@ def report(root, info, args):
         if args.check:
             presentations(chunks, lang)
             inboxes(chunks, lang)
+            if not chat:
+                upstream_refs(chunks, lang, pages, name)
             for key, result in checkpoints(chunks, lang).items():
                 counts += check_counts(key, result)
         if args.brief:
@@ -1897,9 +2182,18 @@ def report(root, info, args):
         elif (args.resume or inbox is not None) and name == target:
             cursors = inboxes(chunks, lang)
             if args.resume:
-                entries[0] += "\n\n" + resume_notes(chunks, lang, cursors=cursors, selected=inbox)
+                if upstream and not any(receipt_versions(entries[0])):
+                    lead = recent_receipt(entries)
+                    if lead and len(lead) <= 240:
+                        entries[0] += ("\n\n收件历史线索 · 另核对象、日期和后续更正，不能据此恢复旧许可\n" if lang == "zh"
+                                       else "\n\nReceipt history · verify recipient, date and corrections separately\n") + lead
+                budget = 1600 if args.full else max(440, 800 - len(entries[0]))
+                entries[0] += "\n\n" + resume_notes(chunks, lang, budget, cursors=cursors, selected=inbox)
             if inbox is not None:
-                changes = inbox_changes(root, pages, inbox, cursors, observed, allow_initial=args.resume)
+                changes, span, added = inbox_changes(root, pages, inbox, cursors, observed, allow_initial=args.resume)
+                if added:
+                    stale.append(f"{inbox} · 上次核对后有新增行，按人、版本和事件核对后再判断。" if lang == "zh" else
+                                 f"{inbox} · Lines added. Verify each person, version and event before concluding.")
                 entries[0] += "\n\n" + changes
         elif not (args.find or audit or args.timeline):
             if DISCUSSIONS[lang] in chunks:
@@ -1913,16 +2207,41 @@ def report(root, info, args):
         validate_refs(blocks, records)
     print(version(root, info, chosen.keys()))
     if args.resume or args.discussion is not None or args.changes is not None or (args.brief and not args.all):
+        read_receipt(lang, [*chosen, *upstream], inbox, span)
         print("Read version · --expected-version " + read_version(root, info, observed, inbox is not None))
+    if changed:
+        print("! " + target + " ← " + ", ".join(changed) +
+              (" · 上游已变，暂停沿用旧版。核对版本、许可和待办，确认后 --update 带对应 --depends-on。" if lang == "zh" else
+               " · Upstream changed. Recheck version, permissions and next steps before --update with --depends-on."))
+    if args.drop_dependency:
+        print("! " + target + " · --drop-dependency " + ", ".join(args.drop_dependency) +
+              (" · 本次跳过这些来源，仅限已获准解除的依赖。" if lang == "zh" else
+               " · Skipping these sources. Only remove links when authorized."))
+    if args.resume:
+        print(t["delivery"])
+        if args.area and upstream:
+            print("跨岗更新 · 保留 --area 和 --depends-on，核对版本、许可、复核范围及独立待办。"
+                  "实收看接收方回执，审批人看原授权。缺新版回执只写“收件待核”，不能说已收到或未收到。" if lang == "zh" else
+                  "Keep --area and --depends-on. Check version, permissions and outstanding tasks. "
+                  "Without a receipt for the new version, report delivery as unverified.")
+        if inbox is None:
+            print("普通更新 · --update --expected-version p编号，非敏感短内容可用 --data 传单行 JSON。status、confirmed、open、next 只传变化项的完整单行新值，"
+                  "另附完整 evidence 和本次 history。核对差异且获准后原样加 --apply --expect 预览编号 --verify，已含读回和 --check。"
+                  if lang == "zh" else
+                  "For --update --expected-version pID, send JSON on stdin. Replace only changed fields "
+                  "(status, confirmed, open, next) with complete lines. Include full evidence and new history. "
+                  "After review and authorization, append --apply --expect ID --verify for read-back and --check.")
     if args.brief or args.discussion is not None:
         print("交付提示 · 成品写明用途和限制。日期跟随原事件，保留原话的范围和确定程度。改写观点只供讨论。" if lang == "zh" else
               "Delivery note · State use and limits. Keep dates with their events, preserve scope and certainty. Interpretations are for discussion.")
     if chat:
         print(chat.notice())
+    for warning in stale:
+        print("! " + warning)
     for warning in cautions:
         print("! " + warning + (" · 暂停引用这组数字，核对相应原件。" if lang == "zh" else
                                 " · Check this claim before using the numbers."))
-    if info and not args.find and sections(INDEX, home).get(t["git_title"]):
+    if reminders:
         remind_git(root, t)
     if args.timeline:
         if chat:
@@ -1949,8 +2268,18 @@ def report(root, info, args):
         else:
             display = entries[:1] if name != decision_file else []
         if display:
-            print(f"\n{name}\n" + "\n\n".join(display))
+            label = name
+            if changed and name == target:
+                label += (" · 本岗旧记录，先核上游变更" if lang == "zh" else
+                          " · Previous handoff, check upstream changes first")
+            print(f"\n{label}\n" + "\n\n".join(display))
             count += len(display)
+    for path, parts in upstream.items():
+        print("\n" + ("上游交接" if lang == "zh" else "Upstream handoff") + " · " + path)
+        print("\n".join(parts))
+    if changed:
+        print("\n! " + ("以上游最新许可为准。已撤回或仅留档的工作不能继续。先核对答复首句、待办与许可是否一致。" if lang == "zh"
+                         else "Check your answer and next steps against current permissions. Stop revoked or archive-only work."))
     if not count:
         print("No match in selected handoffs or decisions.")
         return 1
@@ -1969,11 +2298,16 @@ def main():
     mode.add_argument("--inspect", action="store_true", help="list known project guides and memory markers")
     mode.add_argument("--init", action="store_true", help="preview a new Markdown handoff")
     mode.add_argument("--check", action="store_true", help="validate indexed pages without editing")
+    mode.add_argument("--git-ready", action="append", metavar="FILE",
+                      help="check Git status of a shareable milestone file, repeat for each file")
+    parser.add_argument("--cross-worktree", action="store_true",
+                        help="with --git-ready, flag local changes absent from a branch-based handoff")
     mode.add_argument("--timeline", action="store_true", help="show decisions by original date with reasons and link warnings")
     mode.add_argument("--review", action="store_true", help="locate claims to compare with approved evidence")
     mode.add_argument("--find", metavar="TEXT", help="find matching handoff and decision blocks")
     mode.add_argument("--brief", action="store_true", help="summary and reusable results, without opening sources")
     mode.add_argument("--resume", action="store_true", help="compact handoff with latest replies, results and inbox positions")
+    parser.add_argument("--full", action="store_true", help="keep original evidence links with --resume")
     parser.add_argument("--result", metavar="ID", help="select one reusable result with --brief or save it with --update")
     mode.add_argument("--discussion", nargs="?", const="", metavar="ID", help="show proposals and replies in presentation order")
     parser.add_argument("--point", type=int, metavar="N", help="select an original 1-based point with --discussion")
@@ -2000,11 +2334,17 @@ def main():
                         help="one permitted local log with --resume, repeatable with --review or --timeline")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--area", help="include only this area plus shared context")
+    parser.add_argument("--depends-on", action="append", default=[], metavar="KEY[:RESULT]",
+                        help="read and pin a direct upstream area with --resume and --update")
+    parser.add_argument("--drop-dependency", action="append", default=[], metavar="KEY[:RESULT]",
+                        help="explicitly retire a saved upstream link with --resume and --update")
     scope.add_argument("--all", action="store_true", help="include all areas")
     parser.add_argument("--expect-branch", help="stop if this Git branch is not checked out")
-    parser.add_argument("--stale-days", type=int, help="flag older summaries with --check")
+    parser.add_argument("--stale-days", type=int, help="age threshold for --check or --resume (resume warns after 30 days)")
     setup = parser.add_argument_group("with --init")
     parser.add_argument("--apply", action="store_true", help="apply a setup or reviewed summary update")
+    parser.add_argument("--verify", action="store_true",
+                        help="run the full --check after saving a reviewed edit to an existing handoff")
     setup.add_argument("--no-git-reminders", action="store_true",
                        help="omit Git reminders and the automatic AGENTS.md during setup")
     setup.add_argument("--lang", choices=LABELS, help="generated page language (default en)")
@@ -2014,6 +2354,16 @@ def main():
     setup.add_argument("--entry", action="append", choices=ENTRY_FILES, default=[],
                        help="create a short assistant guide when absent")
     args = parser.parse_args()
+    if args.cross_worktree and not args.git_ready:
+        parser.error("--cross-worktree requires --git-ready FILE")
+    if args.git_ready and (args.area or args.all):
+        parser.error("Select only the milestone files with --git-ready FILE")
+    selectors = args.depends_on + args.drop_dependency
+    if selectors:
+        if not args.area or not (args.resume or args.update) or args.request or args.proposal is not None:
+            parser.error("Upstream selections require --area with --resume or a direct --update")
+        if len(set(selectors)) != len(selectors) or any(not re.fullmatch(SELECTOR, s) for s in selectors):
+            parser.error("Use distinct upstream area keys or area:result pairs")
     if args.source and not (args.review or args.timeline or (args.resume and len(args.source) == 1)):
         parser.error("--source requires --review, --timeline or a single log with --resume")
     if (args.resume or args.update or args.progress or args.record or args.feedback or args.decide or args.changes is not None
@@ -2055,13 +2405,17 @@ def main():
         parser.error("--apply and --data require a write operation")
     if (args.expect is not None) != args.apply:
         parser.error("Apply only a reviewed preview with --apply --expect ID")
+    if args.verify and (not args.apply or args.init):
+        parser.error("--verify requires --apply on an existing handoff")
     if (args.init or args.withdraw or args.inspect or args.timeline or args.excerpt) and (args.area is not None or args.all):
         parser.error("Area filters are for existing handoffs")
     if not args.init and (args.lang or args.profile or args.section or args.entry
                           or args.no_git_reminders):
         parser.error("Setup options require --init")
-    if args.stale_days is not None and (not args.check or args.stale_days < 0):
-        parser.error("--stale-days requires --check and a non-negative number")
+    if args.full and not args.resume:
+        parser.error("--full requires --resume")
+    if args.stale_days is not None and (not (args.check or args.resume) or args.stale_days < 0):
+        parser.error("--stale-days requires --check or --resume and a non-negative number")
     if any(v is not None and not v.strip() for v in (args.find, args.area, args.expect_branch)):
         parser.error("Provide a nonempty query, area or branch")
     if args.root is not None:
@@ -2086,7 +2440,14 @@ def main():
     if args.excerpt:
         return excerpts(root, args.excerpt)
     if writing:
-        return update(root, info, args)
+        result = update(root, info, args)
+        if result or not args.verify:
+            return result
+        # The save has completed. Audit all pages, even after an area edit.
+        try:
+            return report(root, context(root, args.expect_branch), parser.parse_args(["--check"]))
+        except (ValueError, OSError) as error:
+            raise ValueError(f"Saved, but --check failed · inspect before retrying · {error}") from error
     return report(root, info, args)
 
 

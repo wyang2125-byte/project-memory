@@ -158,7 +158,7 @@ Even if you only use one AI, project memory lets you open a clean thread, switch
 
 ### Option 1 · Install the Skill (Recommended)
 
-The current development build, **`0.4.0-dev.10`**, supports **Codex, Claude Code, and Antigravity**.
+The development build in this folder, **`0.4.0-dev.15`**, supports **Codex, Claude Code, and Antigravity**. Quick install uses the default GitHub branch. Check the installed version for feature availability.
 
 #### Step 1. Download and install
 
@@ -210,6 +210,10 @@ Start a new chat in your project. Type the command for your client, followed by 
 
 Once the preview looks right, give your assistant permission to save it. If your project already has a `MEMORY.md`, you can pick up where you left off.
 
+Starting with dev.12, the skill asks the assistant to check for a project rule on first use. If one is missing, the assistant should answer your request first and ask whether to add a rule. You can decline and keep working. Adding a rule requires your permission and preserves existing instructions. With permission to write to the user cache, the script offers setup once per project and client. In read-only sessions the assistant may ask again in a new chat.
+
+Try saying “Continue” in a fresh chat. Automatic selection still depends on the client and model. Claude Code sometimes checks for a rule but skips the question. If you see no prompt, invoke the skill explicitly and ask it to check for a [project rule](skills/project-memory/references/usage.md#可选的项目入口) and preview a missing one without saving it.
+
 Want to try it first? Copy the entire [fictional Tides exhibition folder](https://github.com/wyang2125-byte/project-memory/tree/b3f53681f24189c93c48f940cf6e89cdc6e77287/examples/skill/exhibition) out of the dev.9 archive, run step 1 in that folder, and ask your assistant a question.
 
 > What was the second point in the draft we showed the curator? Why did we suggest it?
@@ -220,13 +224,25 @@ Brainstorm, research, draft, revise, and make decisions like usual. Whenever you
 
 > We’ve finalized today’s approach—record the decision and why we chose it in project memory.
 
+For a long conversation, you can give the assistant permission to keep progress current.
+
+> You may maintain MEMORY.md during this chat. Update it when decisions change or you deliver work. Keep other files read-only.
+
+With dev.15, agents in the same project can [link handoffs](skills/project-memory/references/format.md) across roles. If a source changes, review the affected task before saving or delivering. Links work within one v1 index. Separate checkouts still follow the project’s own workflow. Single-page projects need no setup.
+
+In Git projects, the assistant [asks about committing](skills/project-memory/references/format.md#commit-reminder-defaults) when this task has a shareable milestone ready. It skips discussions, lookups and private memory updates. For handoffs through a branch, it flags local changes that another worktree cannot see in the commit history. The skill never commits or pushes automatically.
+
+Starting with dev.13, the skill asks the assistant to check the draft against the handoff before replying. With permission, it marks the draft as prepared and removes just the matching to-do. Discussion and repeat requests with no changes need no write. After an interruption, the actual reply or a receipt can establish delivery. This depends on the client and model. The skill has no background listener. Existing handoffs and project rules still work. See [delivery and maintenance](skills/project-memory/references/usage.md#从已有工作接着交付).
+
 #### Step 4. Hand off to another AI
 
 Give the next assistant access to the same project memory and any supporting files it needs. If you switch devices or platforms, bring the relevant drafts and records along and keep their relative paths intact.
 
-> Read the project memory and pick up where we left off.
+> Pick up where we left off. Which version are we using now? What changed since the handoff? Briefly cite what you checked.
 
-That’s it.
+In dev.15, the assistant [chooses how much to read](skills/project-memory/references/format.md#reading-and-checking) based on the tools and permissions available. If it can run an authorized query directly, it starts with a summary or a specific item. With file tools alone, it reads the current handoff in sections, then looks up relevant limits, role updates, originals and receipts. Permission checks include later corrections and withdrawals. Whole-page readers still work. The skill cannot intercept files a client loads automatically.
+
+The helper reads selected files locally, folds long links in the summary and keeps recognized restrictions visible. It flags older handoffs, mismatches with a recorded local commit and additions to a selected inbox. Check the relevant sources before reporting current status. Read-only queries leave the handoff untouched.
 
 #### Keeping Project Memory up to date
 

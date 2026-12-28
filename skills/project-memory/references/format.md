@@ -39,10 +39,18 @@ Only reference IDs that exist. Run `--timeline` for chronological review and `--
 
 ## Reading and checking
 
+Follow the project's own handoff process first. When the helper and the selected files are authorized and the command can run directly, start with `--resume` or a focused query. Avoid loading the same page again. The helper still reads complete local files to check their structure and bind the read version.
+
+If commands require approval or fail to run, use permitted file tools. For routine pickup, start with the current handoff in `MEMORY.md` and any selected role page. Try the first 40 lines where supported, then complete the fields and relevant index entries. A past progress question may need only that much.
+
+For permissions, role changes, revisions and delivery, search the relevant pages first for limits, upstream changes, receipts and withdrawals, including sections below History. Read matching passages in context. Without search, read the relevant pages through the end, continuing past any truncation. Whole-page readers can still open the required files. Leave affected actions on hold if evidence is incomplete.
+
 | Option | Scope |
 | --- | --- |
 | No option | Current summary and available keys |
-| `--resume` | Current handoff with counts in the managed sections, saved inbox positions, latest replies per point on the latest shown version, and result scopes and limits. Optional `--area KEY` selects one task page. By default no external sources are opened |
+| `--resume` | Current handoff, inbox checkpoints, recent replies and result scopes. Folds long link targets on large evidence lines. Optional `--area KEY` selects one task page. No external source opens by default |
+| `--resume --full` | Restore original evidence links and the larger activity summary before replacing a field or following a source |
+| `--resume --stale-days 7` | Warn about v1 summaries older than seven days without blocking pickup. The default is 30 days. The separate `--check --stale-days` remains strict |
 | `--resume --source notes/log.md` | Also check one explicitly permitted local inbox. Start at line 1 if unregistered, otherwise verify the recorded prefix and show only new lines. Does not advance the checkpoint |
 | `--inspect` | Known memory markers and assistant guides. Does not invoke the project's alias or any project scripts |
 | `--area docs` | Summary plus the docs handoff |
@@ -62,27 +70,48 @@ Only reference IDs that exist. Run `--timeline` for chronological review and `--
 | `--excerpt notes/trips.md#L3` | Return a permitted local source excerpt. Repeat to combine ranges and files |
 | `--find "D001"` | Matching current, history, decision and other project text blocks, ignoring case |
 | `--update` | Preview one page update from JSON on stdin. Supply the same input and add `--apply --expect ID` for an authorized write |
-| `--expected-version ID` | Check for changes since the initial read. Pass the same read version at preview and application. Required for `--with-record` together with `--track`, optional for other direct edits |
+| `--expected-version ID` | Pass the same read version at preview and application. Required with upstream links and for `--with-record` together with `--track` |
+| `--depends-on KEY[:RESULT]` | Repeat with `--resume --area KEY` and the matching direct `--update` to bind authorized handoffs from the same v1 index |
+| `--drop-dependency KEY[:RESULT]` | Use on both read and update only when explicitly retiring an existing link. Omits that source from this read |
 | `--withdraw ID` | Preview changes to the overview and an accepted v1 decision together. See [the workflow guide](usage.md) |
 | `--timeline --source minutes.md` | Chronological decision records, missing reciprocal links on withdrawn or superseded choices, and source dates with no separate decision |
 | `--review --source deliveries.md` | Current claims and waiting items, with page line numbers and possible matching source locations |
+| `--verify` | Append to an authorized `--apply --expect ID` for an existing handoff. Runs the same full `--check` after read-back and `Saved`, including after an area edit. If the audit fails, the edit remains saved. Inspect before doing anything else. Setup and previews do not accept this flag |
 | `--check` | Validate all registered pages, dates, decision IDs and states, recognized progress counts, common private markers and simple relative Markdown links |
+| `--git-ready FILE` | Check only the selected shareable milestone files. Repeat for each existing project-relative file. Add `--cross-worktree` when the recipient relies on a branch's committed version |
 | `--check --stale-days 30` | Also flag pages last updated more than 30 days ago |
 | `--expect-branch main` | Require that branch. Stops in a non-Git folder or detached checkout |
 
 `--find`, `--review` and `--check` take `--area` to restrict the memory pages to the overview, selected area and shared decisions. `--timeline` covers shared decisions. The overview's own links are still checked for existence during `--check`. Exit codes are 0 for success including review cues, 1 for no search match and 2 for invalid input or a failed structural check.
 
-The managed section summary in `--resume` is limited to 1,600 characters. Zero counts refer only to registered entries on the selected page. Long entries are omitted as a whole with a partial-summary notice. Look up the specific point or result when needed. When a point has no recorded reply, its status is unknown. A reply accepting a proposal can remain in the history after a withdrawal. Check the current decision and authorization before acting. Carry applicable limits into the deliverable itself. Handoff reads with `--resume`, `--brief`, `--discussion` and `--changes` include separate Restrictions or Constraints sections on the selected pages.
+The managed section summary in `--resume` shares a target of 800 characters with the selected handoff, with a minimum budget of 440 for activity. The handoff itself, separate limits and explicitly requested source lines can exceed this target. Use `--full` for the original evidence line and a 1,600-character activity budget. Both modes bind the read version to the complete pages. Never copy a folded line back into the project.
+
+After an edit to an existing handoff, the helper returns the updated summary and a fresh page read version before the final `Saved` receipt. Reuse that `p` version for the same page while the full summary is available. After compaction or a conflict, read the affected handoff again. A new inbox checkpoint still needs its own `i` version. A save receipt verifies the files only. Check the actual reply or delivery record separately.
+
+Zero counts refer only to registered entries on the selected page. Long entries are omitted as a whole with a partial-summary notice. Look up the specific point or result when needed. When a point has no recorded reply, its status is unknown. A reply accepting a proposal can remain in the history after a withdrawal. Check the current decision and authorization before acting. Carry applicable limits into the deliverable itself.
+
+Handoff reads with `--resume`, `--brief`, `--discussion` and `--changes` include these level-two headings on selected pages and their direct upstream handoffs. English matches ignore case.
+
+- Restrictions, Constraints, Limits, Usage limits, Withdrawals, Permission changes
+- 重要提醒与限制、限制、使用限制、用途与限制、撤回通知、许可变更
+
+Check custom sections, corrections in ordinary history, separate decisions and source files as needed. The summary cannot establish permission.
+
+Optionally record the local Git checkout in Status as a separate token like `HEAD=abcdef123456`. On resume, the helper compares the recorded prefix with the displayed local commit. A mismatch, age warning or appended line is a cue to verify the relevant source. The helper does not fetch a remote, infer an artifact version or grant permission. The read receipt identifies pages and any returned inbox range. It never advances a checkpoint or confirms that an assistant used the evidence correctly.
 
 A saved line number shows the last reviewed position. For current replies check the relevant permitted log first. The inbox output is separate from the summary and limited to 300 lines and about 24,000 characters. Both inbox reads validate the whole file. If earlier lines changed, recheck the affected source. If output is partial, read the remaining relevant ranges with `--excerpt` before drawing conclusions. Track only the last consecutive line actually reviewed. An unchanged file alone cannot prove that no one replied elsewhere.
 
 ### Checking a read before an edit
 
-Keep the complete read version from the first relevant read. A `p` version from plain `--resume`, `--discussion` or `--brief` without `--all` covers the bytes of the overview and any selected task page. An `i` version from `--changes` or `--resume --source` also covers the entire selected inbox. Use it with `--track` on that same file. Both versions include the project location, helper version and available Git branch and commit context. Unread files, including a separate decision log, fall outside this initial check.
+Keep the complete read version from the first relevant read. A `p` version from plain `--resume`, `--discussion` or `--brief` without `--all` covers the overview, the selected task page and its direct upstream selectors and pages. An `i` version from `--changes` or `--resume --source` also covers the entire selected inbox. Use it with `--track` on that same file. Both versions include the project location, helper version and available Git branch and commit context. Unread files, including a separate decision log, fall outside this initial check.
 
-With `--expected-version ID`, a mismatch stops the edit before a preview is issued. Review the changed material and revise the proposed update. Omitting this optional parameter skips the initial check. The preview still has its own required ID for `--apply --expect ID`. This second check covers the proposed changes and their dependencies, including a decision log when used. Retain the read version if supplied at preview. Neither ID establishes permission or verifies the meaning of a change. Initial setup and the separate `--request` / `--proposal` workflow do not accept read versions.
+With `--expected-version ID`, a mismatch stops the edit before a preview is issued. Review the changed material and revise the proposed update. Direct edits of linked pages require this parameter, including when adding or retiring links. On other pages, omitting it skips the initial check. The preview still has its own required ID for `--apply --expect ID`. This second check covers the proposed changes and their dependencies, including a decision log when used. Retain the read version if supplied at preview. Neither ID establishes permission or verifies the meaning of a change. Initial setup and the separate `--request` / `--proposal` workflow do not accept read versions. The host workflow binds existing dependencies to the proposal revision and cannot change or reaffirm links.
 
-Optional sections use the headings `Proposals and feedback`, `Reusable results` and `Inbox checkpoints` (方案与反馈、可复用成果、收件记录位置), each followed by ` · Project Memory`. The writer inserts them before history only when requested. Keep IDs unique within their section. Point numbers follow the version the user saw, including any gaps. Reusing a draft ID for a confirmed delivery requires the same heading, author, quotes, reasons and order. Use a new ID for a revised version. Source paths in inbox checkpoints are relative to the project root. Only an explicit source selection opens a log. See [input examples](usage.md) for the fields and limits.
+On v1 area pages, `Upstream handoffs · Project Memory` (依赖的交接 · Project Memory) records direct selectors, project-relative paths from the index and page fingerprints. Area reads with `--resume`, `--brief`, `--discussion` and `--changes` include registered upstream summaries, usage limits and any selected result. Read versions bind whole pages, even for one result. Only read authorized pages. File-only clients should open those sources before acting. There are no transitive reads or background sync.
+
+Use dev.15 or newer for all writers on linked pages. If a source changed, check the affected task, permission and evidence before explicitly reaffirming that selector with `--depends-on` in a new update. Apply rechecks dependencies, but does not lock other roles against later edits. Keep the last verified delivery separate from a newly adopted version. For a new receipt claim, cite the actual recipient's receipt and matching version in one clause of `evidence`, e.g. “editor's receipt confirms they received draft 4”. The script checks some common phrasings only. Verify the source separately. Use the original project workflow for separate checkouts. See [handoffs](usage.md#同一项目内换岗).
+
+Other optional sections use the headings `Proposals and feedback`, `Reusable results` and `Inbox checkpoints` (方案与反馈、可复用成果、收件记录位置), each followed by ` · Project Memory`. The writer inserts them before history only when requested. Keep IDs unique within their section. Point numbers follow the version the user saw, including any gaps. Reusing a draft ID for a confirmed delivery requires the same heading, author, quotes, reasons and order. Use a new ID for a revised version. Source paths in inbox checkpoints are relative to the project root. Only an explicit source selection opens a log. See [input examples](usage.md) for the fields and limits.
 
 ### Original coverage and interpretation
 
@@ -108,7 +137,11 @@ At a recognized Git worktree root, all profiles add a nonempty `## Git commit re
 
 The default guide is `AGENTS.md` when no recognized guide exists, no explicit entries were requested and the profile is not `light`. An explicit entry includes a link to the reminder section. Use `--no-git-reminders` with `--init` to omit the section and automatic guide. Plain folders keep the original Markdown-only setup. Preview the file list before applying.
 
-The version line describes selected handoff pages. After creation, on resume and on `--check`, the helper also checks this worktree for staged, unstaged and untracked changes. Only categories are displayed. Ignored files and drafts in other worktrees are outside this check. Conflicts or unavailable status need review. A quiet check does not establish that a deliverable is backed up. The assistant decides what to flag based on the task and prior instructions. No state is saved to track responses.
+The version line describes selected handoff pages. After creation, on a plain overview and on `--check`, the helper reports worktree categories for context without suggesting a commit. Focused queries such as `--resume` skip that extra worktree scan. Skip commit questions during discussion, lookup and private memory maintenance. Compare the initial and final status. Leave pre-existing drafts and others' changes alone. Review ownership and partial edits separately.
+
+When a shareable milestone is ready, an assistant can run `--git-ready report.md --git-ready memory/author.md` if both files belong in that handoff. This read-only check reports categories without filenames. It excludes ignored files from suggestions. Check deletions and renames separately. With `--cross-worktree`, flag uncommitted work unavailable through the agreed branch. Check the actual branch and commit before claiming availability. A commit does not refresh another checkout or establish receipt.
+
+Ask once per ready milestone. Respect deferrals, existing authorization and project rules. If status is unknown or conflicted, resolve the uncertainty first. The helper cannot determine ownership, readiness, private scope or past responses. It keeps no reminder history and never stages, commits or pushes.
 
 ## Optional Git shortcut
 
